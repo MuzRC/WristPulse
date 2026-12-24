@@ -1,6 +1,6 @@
 {
-  "latestVersion": "1.0.18",
-  "versionCode": 18,
-  "releaseNotes": "- Peningkatan prestasi pada proses penyegerakan data kesihatan supaya berjalan lebih lancar dan teratur.\n- Memastikan rekod sejarah kesihatan anda disimpan dengan tepat mengikut tarikh sebenar.",
-  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.18/WristPulse-v1.0.18-signed.apk"
+  "latestVersion": "1.0.20",
+  "versionCode": 20,
+  "releaseNotes": "- Sambungan Bluetooth kini akan menyambung semula secara automatik jika terputus.\n- Data jam tangan anda akan disegerakkan secara berkala ke dalam aplikasi tanpa perlu anda lakukan secara manual.\n- Masa pada peranti diselaraskan secara automatik setiap hari.\n- Anda kini boleh mengeksport data dalam format CSV dengan lebih mudah.",
+  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.20/WristPulse-v1.0.20-signed.apk"
 }
