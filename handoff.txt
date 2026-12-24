@@ -9,21 +9,31 @@ SDK           : compileSdk 35 | targetSdk 35 | minSdk 26
 Bahasa UI     : Dwi-Bahasa (Bahasa Melayu & English)
 
 ------------------------------------------------------------
-1. SPESIFIKASI JAM SASARAN (DISAHKAN VIA nRF CONNECT)
+1. SPESIFIKASI JAM SASARAN & PROTOKOL DISAHKAN
 ------------------------------------------------------------
 Model Jam     : AOLON GTR ULTRA
 Alamat MAC    : 78:02:B7:58:7E:F2
-App Asal      : GloryFit v4.0.16 (Protokol GloryFit Standard)
+App Asal      : GloryFit v4.0.16 (com.yc.gloryfit / UTE-YC protocol)
 Firmware      : RH281LKQMV008721
 Cip           : Realtek BLE (OTA UUID hujung -3c17-d293-8e48-14fe2e4da212)
 
 UUID Penting:
-- Battery Service : 0000180f-0000-1000-8000-00805f9b34fb (0x180F)
-- Battery Level   : 00002a19-0000-1000-8000-00805f9b34fb (0x2A19) [READ, NOTIFY]
+- Battery Service : 0000180f-0000-1000-8000-00805f9b34fb (0x180F) [DIABAIKAN - bacaan statik 100%]
 - GloryFit Main   : 000055ff-0000-1000-8000-00805f9b34fb (0x55FF)
 - GloryFit TX     : 000033f1-0000-1000-8000-00805f9b34fb (0x33F1) [READ, WRITE]
 - GloryFit RX     : 000033f2-0000-1000-8000-00805f9b34fb (0x33F2) [NOTIFY]
+- Extended Main   : 000056ff-0000-1000-8000-00805f9b34fb (0x56FF) -> 0x34F1 / 0x34F2 (MTU 244)
 - CCCD Descriptor : 00002902-0000-1000-8000-00805f9b34fb (0x2902)
+
+Arahan Disahkan dari Log Rasmi GloryFit (20261224.log, BLE4 = 0x33F1/0x33F2):
+- Bateri      : TX `A2` -> RX `A2 XX` (cth: `A2 3C` = 60%)
+- Firmware    : TX `A1` -> RX `A1` + ASCII (`RH281LKQMV008721`)
+- Selaras Masa: TX `A3 YYYY(BE) MM DD HH mm ss` (8 bait, tiada checksum; cth: `A307EA0C180E2C2F`)
+- Langkah     : TX `B2FA` -> RX `B2 ...` hingga `B2FD14`
+- Nadi 24 Jam : TX `F7FA YYYY MM DD HH mm` -> RX `F7 ...` hingga `F7FDF3`
+- SpO2        : TX `34FA` -> RX `34FA ...`
+- Tidur       : TX `3101` -> RX `3101 ...` hingga `3102`
+- Getar/Cari  : Belum dirakam dalam log sesi ini (perlu sahkan kemudian).
 
 Broadcast Automasi (MacroDroid):
 - Action : com.muzrc.wristpulse.WATCH_RX_EVENT
@@ -34,7 +44,7 @@ AMARAN KERAS:
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 3 - LENGKAP)
+2. STRUKTUR DIREKTORI SEMASA (FASA 3 + FIX BATERI)
 ------------------------------------------------------------
 WristPulse/
 ├── .github/
@@ -103,24 +113,23 @@ WristPulse/
 - Rangka projek Android Kotlin + Jetpack Compose + Material 3 (R8 aktif untuk release).
 - Navigasi 4 tab: Utama (Dashboard), Kawalan (Control), Konsol BLE (Lab), Tetapan (Settings).
 - Dwi-bahasa penuh (BM / EN) & pilihan tema (Gelap lalai / Cerah / Sistem).
-- Teras BLE (BleManager.kt) dengan Operation Queue, imbasan BLE, sambungan terus MAC 78:02:B7:58:7E:F2, bacaan + langganan NOTIFY bateri (0x2A19), bacaan RSSI berkala, dan log masa nyata.
-- Semakan status izin di Tetapan (BLE, Notifikasi, Pasang APK Unknown Apps).
+- Teras BLE (BleManager.kt) dengan Operation Queue, imbasan BLE, sambungan terus MAC 78:02:B7:58:7E:F2.
 
 [SELESAI - FASA 2]
-- WristPulseApplication.kt untuk berkongsi instans BleManager & UpdateManager.
-- GloryFitProtocol.kt: penghurai/penjana paket Hex, templat Getar & Selaras Masa, dan siaran MacroDroid.
-- Saluran dwi-hala GloryFit aktif sepenuhnya (auto-langgan NOTIFY 0x33F2 & TX beratur ke 0x33F1).
-- Konsol BLE aktif dengan penghantar Hex manual, pratetap ujian, dan log berwarna TX/RX.
-- Tab Kawalan aktif dengan suis Servis Latar Belakang (BleForegroundService) & Pencetus MacroDroid.
+- WristPulseApplication.kt, GloryFitProtocol.kt, BleForegroundService.kt (connectedDevice).
+- Saluran dwi-hala 0x33F1/0x33F2, Konsol Hex manual, dan pencetus siaran MacroDroid.
 
 [SELESAI - FASA 3]
-- Sistem In-App Updater penuh (updater/):
-  * UpdateManager.kt menyemak version.json terus dari GitHub MuzRC/WristPulse.
-  * ApkDownloadService.kt (Foreground Service dataSync + Partial WakeLock + sokongan redirect GitHub Releases) membolehkan muat turun APK terus berjalan walaupun skrin telefon padam.
-  * ApkInstaller.kt + FileProvider (file_paths.xml) untuk pemasangan APK manual terus dari dalam app atau notifikasi siap muat turun.
-- Workflow CI/CD (.github/workflows/build-apk.yml) versi WristPulse lengkap dengan paths-ignore untuk handoff.txt, auto versioning, Gemini release notes, zipalign & apksigner, GitHub Releases, dan kemaskini version.json automatik.
+- Sistem In-App Updater penuh (UpdateManager, ApkDownloadService, ApkInstaller, FileProvider).
+- Workflow GitHub Actions (.github/workflows/build-apk.yml) dengan kunci Gradle 8.9 & baiki petik versionName.
 
-[CADANGAN FASA 4 - SELEPAS UJIAN JAM SEBENAR]
-- Sahkan kod hex sebenar Getar, Selaras Masa, Notifikasi WhatsApp, BPM & Langkah melalui Konsol BLE di jam AOLON GTR ULTRA.
-- Tambah NotificationListenerService (penapis kata kunci WhatsApp & amaran bateri/suhu telefon ke jam).
-- Tambah pangkalan data kesihatan offline (Room/SQLite) & eksport CSV/JSON.
+[SELESAI - FIX PROTOKOL BATERI & MASA]
+- Bacaan bateri kini menggunakan arahan rasmi GloryFit/UTE `A2` pada 0x33F1 dan menghurai balasan `A2 <percent>` dari 0x33F2 (abaikan bacaan statik 0x2A19 = 100%).
+- Penyelarasan masa ditukar kepada format sebenar 8 bait `A3 YYYY MM DD HH mm ss` (tanpa checksum).
+- Auto-hantar `A2` 250ms selepas langganan NOTIFY 0x33F2 berjaya, dan butang Muat Semula kini menghantar `A2`.
+- Penghurai versi firmware `A1` turut ditambah untuk paparan log `FW`.
+
+[CADANGAN FASA 4 - SETERUSNYA]
+- Tangkap kod hex Find Watch/Getar (dan notifikasi WhatsApp) dari `20261224.log` jika ditekan dalam GloryFit.
+- Tambah penghurai data langkah (`B2FA`), nadi 24 jam (`F7FA`), SpO2 (`34FA`), dan tidur (`3101`) ke papan pemuka Utama + pangkalan data offline (Room/SQLite).
+- Tambah NotificationListenerService (penapis kata kunci WhatsApp & amaran bateri/suhu telefon).

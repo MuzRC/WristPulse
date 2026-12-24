@@ -169,16 +169,11 @@ class BleManager(
         val gatt = bluetoothGatt ?: return
         if (_connectionState.value != ConnectionState.CONNECTED) return
 
-        val batteryService = gatt.getService(BleConstants.BATTERY_SERVICE_UUID)
-        val batteryChar = batteryService?.getCharacteristic(BleConstants.BATTERY_LEVEL_CHAR_UUID)
-        if (batteryChar != null) {
-            enqueueOperation {
-                val ok = gatt.readCharacteristic(batteryChar)
-                if (!ok) {
-                    appendLog("BAT", "Failed to initiate battery read.", isError = true)
-                    finishOperation()
-                }
-            }
+        // Use confirmed GloryFit/UTE A2 battery request instead of static 0x2A19 dummy value
+        if (_gloryChannelReady.value) {
+            writeGloryFitCommand(GloryFitProtocol.buildGetBatteryPacket(), "TX BAT")
+        } else {
+            appendLog("BAT", "GloryFit channel 0x55FF not ready yet.", isError = true)
         }
         gatt.readRemoteRssi()
     }
@@ -346,26 +341,10 @@ class BleManager(
             _discoveredServices.value = services
             appendLog("GATT", "Discovered ${services.size} services.")
 
-            // 1. Read & Subscribe Battery Service (0x180F -> 0x2A19)
-            val batteryService = gatt.getService(BleConstants.BATTERY_SERVICE_UUID)
-            val batteryChar = batteryService?.getCharacteristic(BleConstants.BATTERY_LEVEL_CHAR_UUID)
-            if (batteryChar != null) {
-                enqueueOperation {
-                    appendLog("BAT", "Reading Battery Level (0x2A19)...")
-                    val ok = gatt.readCharacteristic(batteryChar)
-                    if (!ok) {
-                        appendLog("BAT", "Battery read call returned false.", isError = true)
-                        finishOperation()
-                    }
-                }
-                enqueueOperation {
-                    enableNotificationInternal(gatt, batteryChar, "Battery 0x2A19")
-                }
-            } else {
-                appendLog("BAT", "Battery Service 0x180F not found.", isError = true)
-            }
+            // Skip standard Battery Service 0x180F / 0x2A19 because this firmware returns a static 100% dummy value
+            appendLog("BAT", "Skipping static 0x2A19; battery will be queried via A2 on 0x33F1/0x33F2.")
 
-            // 2. Enable GloryFit RX Notifications (0x55FF -> 0x33F2)
+            // Enable GloryFit RX Notifications (0x55FF -> 0x33F2)
             val gfService = gatt.getService(BleConstants.GLORYFIT_SERVICE_UUID)
             val txChar = gfService?.getCharacteristic(BleConstants.GLORYFIT_TX_WRITE_UUID)
             val rxChar = gfService?.getCharacteristic(BleConstants.GLORYFIT_RX_NOTIFY_UUID)
@@ -373,8 +352,6 @@ class BleManager(
                 enqueueOperation {
                     enableNotificationInternal(gatt, rxChar, "GloryFit RX 0x33F2")
                 }
-                _gloryChannelReady.value = true
-                appendLog("GLORY", "GloryFit TX (0x33F1) & RX (0x33F2) ready.")
             } else {
                 _gloryChannelReady.value = false
                 appendLog("GLORY", "GloryFit 0x55FF channel not found.", isError = true)
@@ -440,13 +417,25 @@ class BleManager(
             descriptor: BluetoothGattDescriptor,
             status: Int
         ) {
-            val shortUuid = descriptor.characteristic.uuid.toString().substring(4, 8).uppercase()
+            val charUuid = descriptor.characteristic.uuid
+            val shortUuid = charUuid.toString().substring(4, 8).uppercase()
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 appendLog("DESC", "Notifications enabled on 0x$shortUuid.")
             } else {
                 appendLog("DESC", "Descriptor write failed on 0x$shortUuid (status=$status).", isError = true)
             }
             finishOperation()
+
+            if (charUuid == BleConstants.GLORYFIT_RX_NOTIFY_UUID && status == BluetoothGatt.GATT_SUCCESS) {
+                _gloryChannelReady.value = true
+                appendLog("GLORY", "GloryFit TX (0x33F1) & RX (0x33F2) ready.")
+                scope.launch {
+                    delay(250L)
+                    if (_connectionState.value == ConnectionState.CONNECTED && _gloryChannelReady.value) {
+                        writeGloryFitCommand(GloryFitProtocol.buildGetBatteryPacket(), "TX BAT")
+                    }
+                }
+            }
         }
 
         override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
@@ -473,9 +462,8 @@ class BleManager(
     ) {
         if (status == BluetoothGatt.GATT_SUCCESS && value.isNotEmpty()) {
             if (characteristic.uuid == BleConstants.BATTERY_LEVEL_CHAR_UUID) {
-                val level = value[0].toInt() and 0xFF
-                _batteryLevel.value = level
-                appendLog("BAT", "Battery Level: $level%")
+                val dummyLevel = value[0].toInt() and 0xFF
+                appendLog("BAT", "Ignored static 0x2A19 read: $dummyLevel%")
             } else {
                 appendLog("READ", "${characteristic.uuid}: ${GloryFitProtocol.toHexString(value)}")
             }
@@ -492,15 +480,24 @@ class BleManager(
         if (value.isEmpty()) return
         when (characteristic.uuid) {
             BleConstants.BATTERY_LEVEL_CHAR_UUID -> {
-                val level = value[0].toInt() and 0xFF
-                _batteryLevel.value = level
-                appendLog("BAT", "Battery Notify: $level%")
+                val dummyLevel = value[0].toInt() and 0xFF
+                appendLog("BAT", "Ignored static 0x2A19 notify: $dummyLevel%")
             }
 
             BleConstants.GLORYFIT_RX_NOTIFY_UUID -> {
                 val hex = GloryFitProtocol.toHexString(value)
                 _lastRxHex.value = hex
                 appendLog("RX 33F2", hex)
+
+                GloryFitProtocol.parseBatteryResponse(value)?.let { level ->
+                    _batteryLevel.value = level
+                    appendLog("BAT", "Battery (GloryFit A2): $level%")
+                }
+
+                GloryFitProtocol.parseFirmwareResponse(value)?.let { fw ->
+                    appendLog("FW", "Firmware: $fw")
+                }
+
                 if (prefs.isRemoteBroadcastEnabled()) {
                     sendAutomationBroadcast(hex)
                 }
