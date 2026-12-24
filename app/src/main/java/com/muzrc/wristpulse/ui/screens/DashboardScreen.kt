@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SignalCellularAlt
@@ -34,6 +35,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -70,6 +72,7 @@ fun DashboardScreen(
     batteryLevel: Int?,
     rssi: Int?,
     healthSnapshot: HealthSnapshot,
+    healthHistory: List<HealthSnapshot>,
     isSyncingHealth: Boolean,
     isBluetoothEnabled: Boolean,
     blePermissionGranted: Boolean,
@@ -426,6 +429,128 @@ fun DashboardScreen(
                 subtitle = "3101"
             )
         }
+
+        // 7-Day Health History Card (SQLite Offline)
+        HealthHistoryCard(
+            strings = strings,
+            history = healthHistory
+        )
+    }
+}
+
+@Composable
+private fun HealthHistoryCard(
+    strings: AppStrings,
+    history: List<HealthSnapshot>
+) {
+    val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    val maxSteps = (history.mapNotNull { it.steps }.maxOrNull() ?: 0).coerceAtLeast(1)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.History,
+                    contentDescription = null,
+                    tint = EmeraldPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.healthHistoryTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (history.isEmpty()) {
+                Text(
+                    text = strings.noHistoryYet,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                history.forEachIndexed { index, item ->
+                    val displayDate = if (item.dateKey == todayKey) {
+                        "${strings.todayLabel} (${formatShortDate(item.dateKey)})"
+                    } else {
+                        formatShortDate(item.dateKey)
+                    }
+                    val stepCount = item.steps ?: 0
+                    val stepFraction = if (item.steps != null) {
+                        (stepCount.toFloat() / maxSteps.toFloat()).coerceIn(0.05f, 1f)
+                    } else {
+                        0f
+                    }
+                    val stepsStr = item.steps?.let {
+                        NumberFormat.getIntegerInstance(Locale.US).format(it)
+                    } ?: "--"
+                    val hrStr = item.heartRateBpm?.let { "$it BPM" } ?: "--"
+                    val spo2Str = item.spo2Percent?.let { "$it%" } ?: "--"
+                    val sleepStr = item.sleepMinutes?.let { "${it / 60}j ${it % 60}m" } ?: "--"
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = displayDate,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "$stepsStr ${strings.stepsUnit}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EmeraldPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        LinearProgressIndicator(
+                            progress = { stepFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = EmeraldPrimary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+
+                        Text(
+                            text = "♥ $hrStr  •  SpO2 $spo2Str  •  ☾ $sleepStr",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (index < history.lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatShortDate(dateKey: String): String {
+    return try {
+        val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateKey)
+        if (parsed != null) {
+            SimpleDateFormat("dd MMM", Locale.getDefault()).format(parsed)
+        } else {
+            dateKey
+        }
+    } catch (_: Exception) {
+        dateKey
     }
 }
 

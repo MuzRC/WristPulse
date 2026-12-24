@@ -42,11 +42,11 @@ Arahan Disahkan dari Log Rasmi GloryFit (20261224.log, BLE4 = 0x33F1/0x33F2):
 - Bateri      : TX A2 -> RX A2 XX (cth: A2 3C = 60%)
 - Firmware    : TX A1 -> RX A1 + ASCII (RH281LKQMV008721)
 - Selaras Masa: TX A3 YYYY(BE) MM DD HH mm ss (8 bait, tiada checksum; cth: A307EA0C180E2C2F)
-- Langkah     : TX B2FA -> RX B2 ... hingga B2FD14 (sedang dilaras: app papar 5092 vs jam 980)
+- Langkah     : TX B2FA -> RX B2 ... hingga B2FD14 (penapis tarikh hari ini ditambah di Fasa 4C.1; sahkan offset penuh bila log BLE dieksport)
 - Nadi 24 Jam : TX F7FA YYYY MM DD HH mm -> RX F7 ... hingga F7FDF3
 - SpO2        : TX 34FA -> RX 34FA ...
 - Tidur       : TX 3101 -> RX 3101 ... hingga 3102
-- Getar/Cari & Notifikasi WhatsApp: Belum dirakam dalam log sesi ini (rangka C2 diasingkan untuk disahkan dalam Fasa 4C).
+- Getar/Cari & Notifikasi WhatsApp: Belum dirakam dalam log sesi ini (rangka 08/C2 diasingkan untuk disahkan dalam Fasa 4C.2).
 
 Broadcast Automasi (MacroDroid):
 - RX Jam      : com.muzrc.wristpulse.WATCH_RX_EVENT (Extras: "hex", "mac")
@@ -57,7 +57,7 @@ AMARAN KERAS:
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 4B)
+2. STRUKTUR DIREKTORI SEMASA (FASA 4C.1)
 ------------------------------------------------------------
 WristPulse/
 ├── .github/
@@ -90,7 +90,7 @@ WristPulse/
         │   │   └── AppModels.kt
         │   ├── service/
         │   │   ├── BleForegroundService.kt
-        │   │   └── WatchNotificationListenerService.kt   [BARU - Fasa 4B]
+        │   │   └── WatchNotificationListenerService.kt
         │   ├── ui/
         │   │   ├── screens/
         │   │   │   ├── BleLabScreen.kt
@@ -131,36 +131,31 @@ WristPulse/
 - FIX PROTOKOL BATERI & MASA: Bacaan bateri A2, penyelarasan masa 8-bait A3, auto-hantar A2 selepas NOTIFY 0x33F2, penghurai firmware A1.
 - FASA 4A: Penghurai & arahan kesihatan (B2FA, F7FA, 34FA, 3101), pangkalan data offline SQLite (HealthDatabaseHelper.kt), DashboardScreen grid 2x2 + butang Segerak Kesihatan, serta naik taraf In-App Updater (muat turun skrin padam + auto-install satu-kali + anti-freeze).
 - FASA 4A.1: Tambah butang Salin Log dan Eksport .txt ke folder Download (MediaStore.Downloads) dalam tab Konsol BLE (BleLabScreen.kt).
-- FASA 4B:
-  * Tambah WatchNotificationListenerService.kt untuk menapis notifikasi WhatsApp (com.whatsapp & com.whatsapp.w4b) mengikut kata kunci pilihan pengguna.
-  * Tambah pemantau bateri rendah & suhu telefon tinggi (ACTION_BATTERY_CHANGED) dengan cooldown 15 minit dalam BleForegroundService.kt.
-  * Tambah dispatchSmartAlert() dalam BleManager.kt (log BLE, siaran SMART_ALERT_EVENT, dan paket 0x33F1 terasing dalam GloryFitProtocol.kt).
-  * Kemas kini ControlScreen.kt dengan panel penuh Notifikasi Pintar, status/pintasan Akses Notifikasi, ruangan kata kunci WhatsApp, pilihan had bateri/suhu, dan butang Uji Amaran.
+- FASA 4B: WatchNotificationListenerService.kt (tapis WhatsApp ikut kata kunci), pemantau bateri rendah & suhu telefon tinggi dalam BleForegroundService.kt, dispatchSmartAlert(), dan panel penuh Notifikasi Pintar di ControlScreen.kt.
+- FASA 4C.1:
+  * Tambah penapis tarikh hari ini (filterTodayOnly) pada penghurai langkah B2FA dalam GloryFitProtocol.kt & log bingkai hari lepas yang dilangkau dalam BleManager.kt.
+  * Dedahkan aliran sejarah 7 hari (healthHistory) daripada HealthDatabaseHelper (SQLite) ke DashboardScreen.kt.
+  * Tambah kad Sejarah Kesihatan (7 Hari) dengan bar visual langkah harian serta ringkasan Nadi, SpO2, dan Tidur pada DashboardScreen.kt (dwi-bahasa BM/EN).
 
 [SEDANG DILAKSANAKAN]
-- Ujian Fasa 4B (Notification Access, penapis WhatsApp, amaran bateri/suhu telefon) serta eksport log BLE dari Konsol BLE untuk menyemak bacaan langkah B2FA (5092 vs 980).
+- Ujian Fasa 4C.1 pada jam AOLON GTR ULTRA dan eksport fail WristPulse_BLE_Log_*.txt untuk pengesahan akhir offset B2FA.
 
 [DALAM PERANCANGAN]
-- FASA 4C:
-  * Laraskan penghurai langkah B2FA (dan F7FA/34FA/3101 jika perlu) mengikut fail log eksport WristPulse_BLE_Log_*.txt.
-  * Tangkap & sahkan kod hex rasmi Find Watch/Getar serta notifikasi WhatsApp daripada log GloryFit (20261224.log) untuk menggantikan rangka sementara di GloryFitProtocol.kt.
-  * Tambah paparan sejarah kesihatan 7 hari daripada HealthDatabaseHelper (SQLite).
+- FASA 4C.2:
+  * Sahkan offset tepat B2FA (serta F7FA/34FA/3101) daripada fail eksport WristPulse_BLE_Log_*.txt jika bacaan langkah masih berbeza daripada paparan jam.
+  * Tangkap & sahkan kod hex rasmi Find Watch/Getar serta notifikasi WhatsApp daripada log GloryFit (20261224.log) untuk menggantikan rangka sementara 08/C2 di GloryFitProtocol.kt.
 
 ------------------------------------------------------------
-4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 4B)
+4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 4C.1)
 ------------------------------------------------------------
 [DITAMBAH]
-- app/src/main/java/com/muzrc/wristpulse/service/WatchNotificationListenerService.kt
+- Tiada
 
 [DIUBAH]
-- app/src/main/AndroidManifest.xml
-- app/src/main/java/com/muzrc/wristpulse/data/AppPreferences.kt
 - app/src/main/java/com/muzrc/wristpulse/ble/GloryFitProtocol.kt
 - app/src/main/java/com/muzrc/wristpulse/ble/BleManager.kt
-- app/src/main/java/com/muzrc/wristpulse/service/BleForegroundService.kt
 - app/src/main/java/com/muzrc/wristpulse/i18n/AppStrings.kt
-- app/src/main/java/com/muzrc/wristpulse/ui/screens/ControlScreen.kt
-- app/src/main/java/com/muzrc/wristpulse/viewmodel/WristPulseViewModel.kt
+- app/src/main/java/com/muzrc/wristpulse/ui/screens/DashboardScreen.kt
 - app/src/main/java/com/muzrc/wristpulse/MainActivity.kt
 - handoff.txt
 

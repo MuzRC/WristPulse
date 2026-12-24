@@ -105,6 +105,9 @@ class BleManager(
     private val _healthSnapshot = MutableStateFlow(healthDb.getLatestSnapshot() ?: HealthSnapshot())
     val healthSnapshot: StateFlow<HealthSnapshot> = _healthSnapshot.asStateFlow()
 
+    private val _healthHistory = MutableStateFlow(healthDb.getRecentHistory(7))
+    val healthHistory: StateFlow<List<HealthSnapshot>> = _healthHistory.asStateFlow()
+
     private val _isSyncingHealth = MutableStateFlow(false)
     val isSyncingHealth: StateFlow<Boolean> = _isSyncingHealth.asStateFlow()
 
@@ -244,7 +247,6 @@ class BleManager(
         _lastSmartAlert.value = summary
         appendLog("ALERT", "[$source] $cleanTitle — $cleanBody".take(140))
 
-        // Broadcast to MacroDroid / external automation apps
         try {
             val intent = Intent(GloryFitProtocol.ACTION_SMART_ALERT_EVENT).apply {
                 putExtra(GloryFitProtocol.EXTRA_ALERT_SOURCE, source)
@@ -257,7 +259,6 @@ class BleManager(
             appendLog("ALERT", "Alert broadcast error: ${e.message}", isError = true)
         }
 
-        // Push to watch TX 0x33F1 if connected and ready
         if (_connectionState.value == ConnectionState.CONNECTED && _gloryChannelReady.value) {
             val packet = GloryFitProtocol.buildSmartAlertPacket(source, cleanTitle, cleanBody)
             writeGloryFitCommand(packet, "TX ALERT")
@@ -302,6 +303,7 @@ class BleManager(
                     firmwareVersion = firmwareVersion
                 )
                 _healthSnapshot.value = updated
+                _healthHistory.value = healthDb.getRecentHistory(7)
             } catch (e: Exception) {
                 appendLog("DB", "SQLite save error: ${e.message}", isError = true)
             }
@@ -653,16 +655,22 @@ class BleManager(
         if (value[0] == GloryFitProtocol.CMD_STEPS) {
             if (GloryFitProtocol.isStepsEndPacket(value)) {
                 if (hasStepFrames) {
-                    appendLog("STEP", "Steps sync finished: $stepFrameSum")
+                    appendLog("STEP", "Steps sync finished (today): $stepFrameSum")
                     persistHealthUpdate(steps = stepFrameSum)
                 } else {
-                    appendLog("STEP", "Steps end marker received (0 new frames).")
+                    appendLog("STEP", "Steps end marker received (0 today frames).")
                 }
             } else {
-                GloryFitProtocol.parseStepsFrame(value)?.let { frameSteps ->
-                    stepFrameSum += frameSteps
+                val parsed = GloryFitProtocol.parseStepsFrame(value, filterTodayOnly = true)
+                if (parsed != null) {
+                    stepFrameSum += parsed
                     hasStepFrames = true
-                    appendLog("STEP", "Frame +$frameSteps (total: $stepFrameSum)")
+                    appendLog("STEP", "Today frame +$parsed (total: $stepFrameSum)")
+                } else {
+                    val frameDate = GloryFitProtocol.extractStepsFrameDateKey(value)
+                    if (frameDate != null) {
+                        appendLog("STEP", "Skipped past-day frame ($frameDate)")
+                    }
                 }
             }
             return

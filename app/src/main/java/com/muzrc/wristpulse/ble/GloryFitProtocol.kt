@@ -22,7 +22,7 @@ object GloryFitProtocol {
     const val CMD_SPO2: Byte = 0x34.toByte()
     const val CMD_SLEEP: Byte = 0x31.toByte()
 
-    // Isolated notification push opcode (to be verified against GloryFit log in Phase 4C)
+    // Isolated notification push opcode (to be verified against GloryFit log in Phase 4C.2)
     const val CMD_PUSH_ALERT_PLACEHOLDER: Byte = 0xC2.toByte()
 
     private const val SUB_REQUEST_FA: Byte = 0xFA.toByte()
@@ -139,7 +139,7 @@ object GloryFitProtocol {
 
     /**
      * Isolated Smart Alert frame builder for 0x33F1 (max 20 bytes for default BLE MTU).
-     * Ready to be replaced with exact RH281LKQMV008721 WhatsApp/push bytes in Phase 4C.
+     * Ready to be replaced with exact RH281LKQMV008721 WhatsApp/push bytes in Phase 4C.2.
      */
     fun buildSmartAlertPacket(sourceTag: String, title: String, body: String): ByteArray {
         val appType: Byte = when (sourceTag.lowercase()) {
@@ -185,12 +185,45 @@ object GloryFitProtocol {
     fun isStepsEndPacket(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == CMD_STEPS && bytes[1] == SUB_END_FD
 
-    fun parseStepsFrame(bytes: ByteArray): Int? {
+    /**
+     * Extracts date (YYYY-MM-DD) from a date-stamped B2 step frame if present.
+     */
+    fun extractStepsFrameDateKey(bytes: ByteArray): String? {
+        if (bytes.size < 5 || bytes[0] != CMD_STEPS) return null
+        val year = ((bytes[1].toInt() and 0xFF) shl 8) or (bytes[2].toInt() and 0xFF)
+        val month = bytes[3].toInt() and 0xFF
+        val day = bytes[4].toInt() and 0xFF
+        if (year in 2020..2099 && month in 1..12 && day in 1..31) {
+            return "%04d-%02d-%02d".format(year, month, day)
+        }
+        return null
+    }
+
+    /**
+     * Parses a UTE/GloryFit B2 step data frame.
+     * When [filterTodayOnly] is true and the frame carries a date header (YYYY MM DD),
+     * frames from previous days are ignored so multi-day history is not added into today's total.
+     */
+    fun parseStepsFrame(
+        bytes: ByteArray,
+        filterTodayOnly: Boolean = true,
+        today: Calendar = Calendar.getInstance()
+    ): Int? {
         if (bytes.size < 4 || bytes[0] != CMD_STEPS) return null
         if (bytes[1] == SUB_END_FD || bytes[1] == SUB_REQUEST_FA) return null
 
         val possibleYear = ((bytes[1].toInt() and 0xFF) shl 8) or (bytes[2].toInt() and 0xFF)
         if (possibleYear in 2020..2099 && bytes.size >= 8) {
+            val month = bytes[3].toInt() and 0xFF
+            val day = bytes[4].toInt() and 0xFF
+            if (filterTodayOnly) {
+                val curYear = today.get(Calendar.YEAR)
+                val curMonth = today.get(Calendar.MONTH) + 1
+                val curDay = today.get(Calendar.DAY_OF_MONTH)
+                if (possibleYear != curYear || month != curMonth || day != curDay) {
+                    return null
+                }
+            }
             val steps16 = ((bytes[6].toInt() and 0xFF) shl 8) or (bytes[7].toInt() and 0xFF)
             if (steps16 in 0..100_000) return steps16
         }

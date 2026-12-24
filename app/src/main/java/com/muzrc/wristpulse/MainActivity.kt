@@ -98,6 +98,7 @@ private fun WristPulseApp(
     val discoveredServices by viewModel.bleManager.discoveredServices.collectAsStateWithLifecycle()
     val logs by viewModel.bleManager.logs.collectAsStateWithLifecycle()
     val healthSnapshot by viewModel.bleManager.healthSnapshot.collectAsStateWithLifecycle()
+    val healthHistory by viewModel.bleManager.healthHistory.collectAsStateWithLifecycle()
     val isSyncingHealth by viewModel.bleManager.isSyncingHealth.collectAsStateWithLifecycle()
 
     val updateState by viewModel.updateManager.updateState.collectAsStateWithLifecycle()
@@ -188,6 +189,7 @@ private fun WristPulseApp(
                         batteryLevel = batteryLevel,
                         rssi = rssi,
                         healthSnapshot = healthSnapshot,
+                        healthHistory = healthHistory,
                         isSyncingHealth = isSyncingHealth,
                         isBluetoothEnabled = isBluetoothEnabled,
                         blePermissionGranted = permissionStatus.bleGranted,
