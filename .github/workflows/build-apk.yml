@@ -175,24 +175,19 @@ jobs:
           if [ -f "$GRADLE_FILE" ]; then
             echo "Mengemas kini versi ke $APP_VERSION (code: $VERSION_CODE)..."
             sed -i "s/versionCode = [0-9]*/versionCode = $VERSION_CODE/g" "$GRADLE_FILE"
-            sed -i "s/versionName = ".*"/versionName = "$APP_VERSION"/g" "$GRADLE_FILE"
+            sed -i "s/versionName = \".*\"/versionName = \"$APP_VERSION\"/g" "$GRADLE_FILE"
+            grep -E "versionCode|versionName" "$GRADLE_FILE"
           fi
 
-      # 5. Jana Gradle Wrapper jika belum ada & Beri Kebenaran
-      - name: 5. Sediakan Gradle Wrapper
-        run: |
-          if [ ! -f "gradlew" ]; then
-            gradle wrapper --gradle-version 8.9
-          fi
-          chmod +x gradlew
-
-      # 5b. Aktifkan Cache Gradle (Wrapper, Dependencies & Build Cache)
-      - name: 5b. Setup Gradle Cache
+      # 5. Setup Gradle 8.9 & Aktifkan Cache
+      - name: 5. Setup Gradle 8.9 & Cache
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       # 6. Compile Release APK (dengan Build Cache & Parallel)
       - name: 6. Compile Release APK
-        run: ./gradlew assembleRelease --build-cache --parallel --no-daemon --stacktrace
+        run: gradle assembleRelease --build-cache --parallel --no-daemon --stacktrace
 
       # 7. Zipalign & Tandatangan APK (Rahsia melalui env, bukan terus ke shell)
       - name: 7. Zipalign & Sign APK
