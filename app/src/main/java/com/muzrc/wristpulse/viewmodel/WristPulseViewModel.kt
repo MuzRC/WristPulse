@@ -15,6 +15,7 @@ import com.muzrc.wristpulse.model.BottomTab
 import com.muzrc.wristpulse.model.PermissionStatus
 import com.muzrc.wristpulse.model.ScannedDevice
 import com.muzrc.wristpulse.service.BleForegroundService
+import com.muzrc.wristpulse.service.WatchNotificationListenerService
 import com.muzrc.wristpulse.updater.ApkInstaller
 import com.muzrc.wristpulse.updater.UpdateInfo
 import com.muzrc.wristpulse.updater.UpdateManager
@@ -49,6 +50,25 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _remoteBroadcastEnabled = MutableStateFlow(prefs.isRemoteBroadcastEnabled())
     val remoteBroadcastEnabled: StateFlow<Boolean> = _remoteBroadcastEnabled.asStateFlow()
+
+    private val _smartNotifEnabled = MutableStateFlow(prefs.isSmartNotifEnabled())
+    val smartNotifEnabled: StateFlow<Boolean> = _smartNotifEnabled.asStateFlow()
+
+    private val _whatsappKeywords = MutableStateFlow(prefs.getWhatsappKeywords())
+    val whatsappKeywords: StateFlow<String> = _whatsappKeywords.asStateFlow()
+
+    private val _phoneAlertsEnabled = MutableStateFlow(prefs.isPhoneAlertsEnabled())
+    val phoneAlertsEnabled: StateFlow<Boolean> = _phoneAlertsEnabled.asStateFlow()
+
+    private val _lowBatteryThreshold = MutableStateFlow(prefs.getLowBatteryThreshold())
+    val lowBatteryThreshold: StateFlow<Int> = _lowBatteryThreshold.asStateFlow()
+
+    private val _highTempThresholdC = MutableStateFlow(prefs.getHighTempThresholdC())
+    val highTempThresholdC: StateFlow<Int> = _highTempThresholdC.asStateFlow()
+
+    private val _notificationListenerGranted =
+        MutableStateFlow(WatchNotificationListenerService.isAccessGranted(app))
+    val notificationListenerGranted: StateFlow<Boolean> = _notificationListenerGranted.asStateFlow()
 
     private val _permissionStatus = MutableStateFlow(checkPermissionsNow())
     val permissionStatus: StateFlow<PermissionStatus> = _permissionStatus.asStateFlow()
@@ -87,6 +107,42 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
         _remoteBroadcastEnabled.value = enabled
     }
 
+    fun setSmartNotifEnabled(enabled: Boolean) {
+        prefs.setSmartNotifEnabled(enabled)
+        _smartNotifEnabled.value = enabled
+    }
+
+    fun setWhatsappKeywords(keywords: String) {
+        prefs.setWhatsappKeywords(keywords)
+        _whatsappKeywords.value = keywords
+    }
+
+    fun setPhoneAlertsEnabled(enabled: Boolean) {
+        prefs.setPhoneAlertsEnabled(enabled)
+        _phoneAlertsEnabled.value = enabled
+        if (enabled && bleManager.hasBlePermissions()) {
+            BleForegroundService.start(app)
+        }
+    }
+
+    fun setLowBatteryThreshold(percent: Int) {
+        prefs.setLowBatteryThreshold(percent)
+        _lowBatteryThreshold.value = prefs.getLowBatteryThreshold()
+    }
+
+    fun setHighTempThresholdC(tempC: Int) {
+        prefs.setHighTempThresholdC(tempC)
+        _highTempThresholdC.value = prefs.getHighTempThresholdC()
+    }
+
+    fun sendTestSmartAlert() {
+        bleManager.dispatchSmartAlert(
+            source = "WhatsApp",
+            title = "WristPulse Ujian",
+            body = "Notifikasi pintar aktif"
+        )
+    }
+
     fun selectScannedDevice(device: ScannedDevice) {
         prefs.setTargetMac(device.address)
         prefs.setTargetName(device.name)
@@ -98,7 +154,7 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     fun connectTargetWatch() {
         refreshSystemStatus()
-        if (_keepAliveEnabled.value && bleManager.hasBlePermissions()) {
+        if ((_keepAliveEnabled.value || _phoneAlertsEnabled.value) && bleManager.hasBlePermissions()) {
             BleForegroundService.start(app)
         }
         bleManager.connect(_targetMac.value)
@@ -106,7 +162,7 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     fun disconnectWatch() {
         bleManager.disconnect()
-        if (!_keepAliveEnabled.value) {
+        if (!_keepAliveEnabled.value && !_phoneAlertsEnabled.value) {
             BleForegroundService.stop(app)
         }
     }
@@ -167,6 +223,7 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     fun refreshSystemStatus() {
         _permissionStatus.value = checkPermissionsNow()
+        _notificationListenerGranted.value = WatchNotificationListenerService.isAccessGranted(app)
         _isBluetoothEnabled.value = bleManager.isBluetoothEnabled()
         updateManager.refreshCachedApk()
     }

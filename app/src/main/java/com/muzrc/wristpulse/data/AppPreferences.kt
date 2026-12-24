@@ -61,6 +61,47 @@ class AppPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_REMOTE_BROADCAST, enabled).apply()
     }
 
+    // Phase 4B: Smart Notifications & Phone Alerts
+    fun isSmartNotifEnabled(): Boolean {
+        return prefs.getBoolean(KEY_SMART_NOTIF_ENABLED, false)
+    }
+
+    fun setSmartNotifEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SMART_NOTIF_ENABLED, enabled).apply()
+    }
+
+    fun getWhatsappKeywords(): String {
+        return prefs.getString(KEY_WHATSAPP_KEYWORDS, "") ?: ""
+    }
+
+    fun setWhatsappKeywords(keywords: String) {
+        prefs.edit().putString(KEY_WHATSAPP_KEYWORDS, keywords.trim()).apply()
+    }
+
+    fun isPhoneAlertsEnabled(): Boolean {
+        return prefs.getBoolean(KEY_PHONE_ALERTS_ENABLED, false)
+    }
+
+    fun setPhoneAlertsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PHONE_ALERTS_ENABLED, enabled).apply()
+    }
+
+    fun getLowBatteryThreshold(): Int {
+        return prefs.getInt(KEY_LOW_BATTERY_THRESHOLD, 20).coerceIn(5, 50)
+    }
+
+    fun setLowBatteryThreshold(percent: Int) {
+        prefs.edit().putInt(KEY_LOW_BATTERY_THRESHOLD, percent.coerceIn(5, 50)).apply()
+    }
+
+    fun getHighTempThresholdC(): Int {
+        return prefs.getInt(KEY_HIGH_TEMP_THRESHOLD_C, 42).coerceIn(35, 55)
+    }
+
+    fun setHighTempThresholdC(tempC: Int) {
+        prefs.edit().putInt(KEY_HIGH_TEMP_THRESHOLD_C, tempC.coerceIn(35, 55)).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "wristpulse_prefs"
         private const val KEY_LANGUAGE = "language"
@@ -69,5 +110,10 @@ class AppPreferences(context: Context) {
         private const val KEY_TARGET_NAME = "target_name"
         private const val KEY_KEEP_ALIVE = "keep_alive_service"
         private const val KEY_REMOTE_BROADCAST = "remote_broadcast_enabled"
+        private const val KEY_SMART_NOTIF_ENABLED = "smart_notif_enabled"
+        private const val KEY_WHATSAPP_KEYWORDS = "whatsapp_keywords"
+        private const val KEY_PHONE_ALERTS_ENABLED = "phone_alerts_enabled"
+        private const val KEY_LOW_BATTERY_THRESHOLD = "low_battery_threshold"
+        private const val KEY_HIGH_TEMP_THRESHOLD_C = "high_temp_threshold_c"
     }
 }

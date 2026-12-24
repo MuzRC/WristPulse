@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.muzrc.wristpulse.i18n.StringsProvider
 import com.muzrc.wristpulse.model.BottomTab
+import com.muzrc.wristpulse.service.WatchNotificationListenerService
 import com.muzrc.wristpulse.ui.screens.BleLabScreen
 import com.muzrc.wristpulse.ui.screens.ControlScreen
 import com.muzrc.wristpulse.ui.screens.DashboardScreen
@@ -51,7 +52,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             WristPulseApp(
                 viewModel = viewModel,
-                onOpenInstallSettings = { ApkInstaller.openInstallPermissionSettings(this) }
+                onOpenInstallSettings = { ApkInstaller.openInstallPermissionSettings(this) },
+                onOpenNotifAccessSettings = { WatchNotificationListenerService.openAccessSettings(this) }
             )
         }
     }
@@ -66,7 +68,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun WristPulseApp(
     viewModel: WristPulseViewModel,
-    onOpenInstallSettings: () -> Unit
+    onOpenInstallSettings: () -> Unit,
+    onOpenNotifAccessSettings: () -> Unit
 ) {
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val language by viewModel.language.collectAsStateWithLifecycle()
@@ -75,6 +78,12 @@ private fun WristPulseApp(
     val targetMac by viewModel.targetMac.collectAsStateWithLifecycle()
     val keepAliveEnabled by viewModel.keepAliveEnabled.collectAsStateWithLifecycle()
     val remoteBroadcastEnabled by viewModel.remoteBroadcastEnabled.collectAsStateWithLifecycle()
+    val smartNotifEnabled by viewModel.smartNotifEnabled.collectAsStateWithLifecycle()
+    val whatsappKeywords by viewModel.whatsappKeywords.collectAsStateWithLifecycle()
+    val phoneAlertsEnabled by viewModel.phoneAlertsEnabled.collectAsStateWithLifecycle()
+    val lowBatteryThreshold by viewModel.lowBatteryThreshold.collectAsStateWithLifecycle()
+    val highTempThresholdC by viewModel.highTempThresholdC.collectAsStateWithLifecycle()
+    val notificationListenerGranted by viewModel.notificationListenerGranted.collectAsStateWithLifecycle()
     val permissionStatus by viewModel.permissionStatus.collectAsStateWithLifecycle()
     val isBluetoothEnabled by viewModel.isBluetoothEnabled.collectAsStateWithLifecycle()
 
@@ -83,6 +92,7 @@ private fun WristPulseApp(
     val rssi by viewModel.bleManager.rssi.collectAsStateWithLifecycle()
     val gloryChannelReady by viewModel.bleManager.gloryChannelReady.collectAsStateWithLifecycle()
     val lastRxHex by viewModel.bleManager.lastRxHex.collectAsStateWithLifecycle()
+    val lastSmartAlert by viewModel.bleManager.lastSmartAlert.collectAsStateWithLifecycle()
     val isScanning by viewModel.bleManager.isScanning.collectAsStateWithLifecycle()
     val scannedDevices by viewModel.bleManager.scannedDevices.collectAsStateWithLifecycle()
     val discoveredServices by viewModel.bleManager.discoveredServices.collectAsStateWithLifecycle()
@@ -194,10 +204,24 @@ private fun WristPulseApp(
                         keepAliveEnabled = keepAliveEnabled,
                         remoteBroadcastEnabled = remoteBroadcastEnabled,
                         lastRxHex = lastRxHex,
+                        notificationListenerGranted = notificationListenerGranted,
+                        smartNotifEnabled = smartNotifEnabled,
+                        whatsappKeywords = whatsappKeywords,
+                        phoneAlertsEnabled = phoneAlertsEnabled,
+                        lowBatteryThreshold = lowBatteryThreshold,
+                        highTempThresholdC = highTempThresholdC,
+                        lastSmartAlert = lastSmartAlert,
                         onFindWatchClick = { viewModel.sendFindWatchCommand() },
                         onSyncTimeClick = { viewModel.sendSyncTimeCommand() },
                         onKeepAliveToggle = { viewModel.setKeepAliveEnabled(it) },
-                        onRemoteBroadcastToggle = { viewModel.setRemoteBroadcastEnabled(it) }
+                        onRemoteBroadcastToggle = { viewModel.setRemoteBroadcastEnabled(it) },
+                        onOpenNotifAccessSettings = onOpenNotifAccessSettings,
+                        onSmartNotifToggle = { viewModel.setSmartNotifEnabled(it) },
+                        onWhatsappKeywordsChange = { viewModel.setWhatsappKeywords(it) },
+                        onPhoneAlertsToggle = { viewModel.setPhoneAlertsEnabled(it) },
+                        onLowBatteryThresholdChange = { viewModel.setLowBatteryThreshold(it) },
+                        onHighTempThresholdChange = { viewModel.setHighTempThresholdC(it) },
+                        onTestSmartAlertClick = { viewModel.sendTestSmartAlert() }
                     )
 
                     BottomTab.LAB -> BleLabScreen(

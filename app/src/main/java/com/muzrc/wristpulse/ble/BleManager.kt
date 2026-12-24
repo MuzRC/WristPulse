@@ -87,6 +87,9 @@ class BleManager(
     private val _lastRxHex = MutableStateFlow<String?>(null)
     val lastRxHex: StateFlow<String?> = _lastRxHex.asStateFlow()
 
+    private val _lastSmartAlert = MutableStateFlow<String?>(null)
+    val lastSmartAlert: StateFlow<String?> = _lastSmartAlert.asStateFlow()
+
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
@@ -188,7 +191,6 @@ class BleManager(
         val gatt = bluetoothGatt ?: return
         if (_connectionState.value != ConnectionState.CONNECTED) return
 
-        // Use confirmed GloryFit/UTE A2 battery request instead of static 0x2A19 dummy value
         if (_gloryChannelReady.value) {
             writeGloryFitCommand(GloryFitProtocol.buildGetBatteryPacket(), "TX BAT")
         } else {
@@ -227,6 +229,40 @@ class BleManager(
         healthSyncTimeoutJob = scope.launch {
             delay(7_000L)
             finalizeHealthSync("Sync window completed.")
+        }
+    }
+
+    /**
+     * Phase 4B: Dispatches a smart notification or phone alert to logs, MacroDroid broadcast,
+     * and the connected watch channel (0x33F1).
+     */
+    fun dispatchSmartAlert(source: String, title: String, body: String) {
+        val cleanTitle = title.trim().ifBlank { source }
+        val cleanBody = body.trim()
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        val summary = "[$time][$source] $cleanTitle: $cleanBody".take(120)
+        _lastSmartAlert.value = summary
+        appendLog("ALERT", "[$source] $cleanTitle — $cleanBody".take(140))
+
+        // Broadcast to MacroDroid / external automation apps
+        try {
+            val intent = Intent(GloryFitProtocol.ACTION_SMART_ALERT_EVENT).apply {
+                putExtra(GloryFitProtocol.EXTRA_ALERT_SOURCE, source)
+                putExtra(GloryFitProtocol.EXTRA_ALERT_TITLE, cleanTitle)
+                putExtra(GloryFitProtocol.EXTRA_ALERT_BODY, cleanBody)
+                putExtra(GloryFitProtocol.EXTRA_WATCH_MAC, currentConnectedMac ?: prefs.getTargetMac())
+            }
+            context.sendBroadcast(intent)
+        } catch (e: Exception) {
+            appendLog("ALERT", "Alert broadcast error: ${e.message}", isError = true)
+        }
+
+        // Push to watch TX 0x33F1 if connected and ready
+        if (_connectionState.value == ConnectionState.CONNECTED && _gloryChannelReady.value) {
+            val packet = GloryFitProtocol.buildSmartAlertPacket(source, cleanTitle, cleanBody)
+            writeGloryFitCommand(packet, "TX ALERT")
+        } else {
+            appendLog("ALERT", "Watch not connected; alert logged & broadcast only.")
         }
     }
 
@@ -436,10 +472,8 @@ class BleManager(
             _discoveredServices.value = services
             appendLog("GATT", "Discovered ${services.size} services.")
 
-            // Skip standard Battery Service 0x180F / 0x2A19 because this firmware returns a static 100% dummy value
             appendLog("BAT", "Skipping static 0x2A19; battery will be queried via A2 on 0x33F1/0x33F2.")
 
-            // Enable GloryFit RX Notifications (0x55FF -> 0x33F2)
             val gfService = gatt.getService(BleConstants.GLORYFIT_SERVICE_UUID)
             val txChar = gfService?.getCharacteristic(BleConstants.GLORYFIT_TX_WRITE_UUID)
             val rxChar = gfService?.getCharacteristic(BleConstants.GLORYFIT_RX_NOTIFY_UUID)
@@ -604,21 +638,18 @@ class BleManager(
     }
 
     private fun handleGloryFitRxPacket(value: ByteArray) {
-        // 1. Battery (A2)
         GloryFitProtocol.parseBatteryResponse(value)?.let { level ->
             _batteryLevel.value = level
             appendLog("BAT", "Battery (GloryFit A2): $level%")
             return
         }
 
-        // 2. Firmware (A1)
         GloryFitProtocol.parseFirmwareResponse(value)?.let { fw ->
             appendLog("FW", "Firmware: $fw")
             persistHealthUpdate(firmwareVersion = fw)
             return
         }
 
-        // 3. Steps (B2 ... B2FD14)
         if (value[0] == GloryFitProtocol.CMD_STEPS) {
             if (GloryFitProtocol.isStepsEndPacket(value)) {
                 if (hasStepFrames) {
@@ -637,7 +668,6 @@ class BleManager(
             return
         }
 
-        // 4. Heart Rate 24h (F7 ... F7FDF3)
         if (value[0] == GloryFitProtocol.CMD_HEART_RATE_24H) {
             if (GloryFitProtocol.isHeartRateEndPacket(value)) {
                 latestHrInSync?.let { hr ->
@@ -656,7 +686,6 @@ class BleManager(
             return
         }
 
-        // 5. SpO2 (34FA ...)
         if (value[0] == GloryFitProtocol.CMD_SPO2) {
             GloryFitProtocol.parseSpo2Response(value)?.let { spo2 ->
                 latestSpo2InSync = spo2
@@ -666,7 +695,6 @@ class BleManager(
             return
         }
 
-        // 6. Sleep (3101 ... 3102)
         if (value[0] == GloryFitProtocol.CMD_SLEEP) {
             if (GloryFitProtocol.isSleepEndPacket(value)) {
                 if (hasSleepFrames) {

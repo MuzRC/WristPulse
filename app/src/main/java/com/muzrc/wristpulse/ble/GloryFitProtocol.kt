@@ -8,6 +8,11 @@ object GloryFitProtocol {
     const val EXTRA_HEX_PAYLOAD = "hex"
     const val EXTRA_WATCH_MAC = "mac"
 
+    const val ACTION_SMART_ALERT_EVENT = "com.muzrc.wristpulse.SMART_ALERT_EVENT"
+    const val EXTRA_ALERT_SOURCE = "source"
+    const val EXTRA_ALERT_TITLE = "title"
+    const val EXTRA_ALERT_BODY = "body"
+
     // Confirmed UTE / GloryFit opcodes from com.yc.gloryfit log (RH281LKQMV008721)
     const val CMD_GET_FIRMWARE: Byte = 0xA1.toByte()
     const val CMD_GET_BATTERY: Byte = 0xA2.toByte()
@@ -16,6 +21,9 @@ object GloryFitProtocol {
     const val CMD_HEART_RATE_24H: Byte = 0xF7.toByte()
     const val CMD_SPO2: Byte = 0x34.toByte()
     const val CMD_SLEEP: Byte = 0x31.toByte()
+
+    // Isolated notification push opcode (to be verified against GloryFit log in Phase 4C)
+    const val CMD_PUSH_ALERT_PLACEHOLDER: Byte = 0xC2.toByte()
 
     private const val SUB_REQUEST_FA: Byte = 0xFA.toByte()
     private const val SUB_END_FD: Byte = 0xFD.toByte()
@@ -130,6 +138,31 @@ object GloryFitProtocol {
     }
 
     /**
+     * Isolated Smart Alert frame builder for 0x33F1 (max 20 bytes for default BLE MTU).
+     * Ready to be replaced with exact RH281LKQMV008721 WhatsApp/push bytes in Phase 4C.
+     */
+    fun buildSmartAlertPacket(sourceTag: String, title: String, body: String): ByteArray {
+        val appType: Byte = when (sourceTag.lowercase()) {
+            "whatsapp" -> 0x09.toByte()
+            "phone" -> 0x01.toByte()
+            else -> 0x00.toByte()
+        }
+        val compactText = "$title: $body"
+            .replace(Regex("[\r\n]+"), " ")
+            .trim()
+        val textBytes = compactText.toByteArray(Charsets.UTF_8)
+        val maxTextLen = 16
+        val copyLen = textBytes.size.coerceAtMost(maxTextLen)
+
+        val packet = ByteArray(3 + copyLen)
+        packet[0] = CMD_PUSH_ALERT_PLACEHOLDER
+        packet[1] = appType
+        packet[2] = copyLen.toByte()
+        System.arraycopy(textBytes, 0, packet, 3, copyLen)
+        return packet
+    }
+
+    /**
      * Parses watch battery response from 0x33F2: A2 <percent 0..100>.
      */
     fun parseBatteryResponse(bytes: ByteArray): Int? {
@@ -152,23 +185,16 @@ object GloryFitProtocol {
     fun isStepsEndPacket(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == CMD_STEPS && bytes[1] == SUB_END_FD
 
-    /**
-     * Parses a UTE/GloryFit B2 step data frame.
-     * Supports both date-stamped hourly frames (B2 YY YY MM DD HH steps_hi steps_lo ...)
-     * and compact total step frames (B2 ...).
-     */
     fun parseStepsFrame(bytes: ByteArray): Int? {
         if (bytes.size < 4 || bytes[0] != CMD_STEPS) return null
         if (bytes[1] == SUB_END_FD || bytes[1] == SUB_REQUEST_FA) return null
 
-        // Date-stamped UTE frame: B2 07 EA MM DD HH [steps_hi steps_lo] ...
         val possibleYear = ((bytes[1].toInt() and 0xFF) shl 8) or (bytes[2].toInt() and 0xFF)
         if (possibleYear in 2020..2099 && bytes.size >= 8) {
             val steps16 = ((bytes[6].toInt() and 0xFF) shl 8) or (bytes[7].toInt() and 0xFF)
             if (steps16 in 0..100_000) return steps16
         }
 
-        // Compact 24-bit or 16-bit total steps frame fallback
         if (bytes.size >= 5) {
             val steps24 = ((bytes[2].toInt() and 0xFF) shl 16) or
                 ((bytes[3].toInt() and 0xFF) shl 8) or
@@ -183,9 +209,6 @@ object GloryFitProtocol {
     fun isHeartRateEndPacket(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == CMD_HEART_RATE_24H && bytes[1] == SUB_END_FD
 
-    /**
-     * Parses valid heart rate BPM samples (35..220) from an F7 24-hour HR frame.
-     */
     fun parseHeartRateSamples(bytes: ByteArray): List<Int> {
         if (bytes.size < 3 || bytes[0] != CMD_HEART_RATE_24H) return emptyList()
         if (bytes[1] == SUB_END_FD || bytes[1] == SUB_REQUEST_FA) return emptyList()
@@ -207,9 +230,6 @@ object GloryFitProtocol {
         return samples
     }
 
-    /**
-     * Parses SpO2 percentage (70..100%) from a 34-FA ... frame.
-     */
     fun parseSpo2Response(bytes: ByteArray): Int? {
         if (bytes.size < 3 || bytes[0] != CMD_SPO2) return null
         if (bytes[1] == SUB_END_FD) return null
@@ -221,7 +241,6 @@ object GloryFitProtocol {
             2
         }
 
-        // Return the latest valid SpO2 reading in payload
         var latestValid: Int? = null
         for (i in startIdx until bytes.size) {
             val value = bytes[i].toInt() and 0xFF
@@ -235,14 +254,10 @@ object GloryFitProtocol {
     fun isSleepEndPacket(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == CMD_SLEEP && bytes[1] == 0x02.toByte()
 
-    /**
-     * Parses sleep duration minutes from a 31-01 ... frame.
-     */
     fun parseSleepFrameMinutes(bytes: ByteArray): Int? {
         if (bytes.size < 4 || bytes[0] != CMD_SLEEP) return null
         if (bytes[1] == 0x02.toByte()) return null
 
-        // Date-stamped UTE sleep frame: 31 01 YY YY MM DD [duration/segments...]
         if (bytes.size >= 8) {
             val possibleYear = ((bytes[2].toInt() and 0xFF) shl 8) or (bytes[3].toInt() and 0xFF)
             if (possibleYear in 2020..2099) {
