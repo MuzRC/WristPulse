@@ -1,6 +1,6 @@
 {
-  "latestVersion": "1.0.6",
-  "versionCode": 6,
-  "releaseNotes": "- Tambah fungsi kemas kini aplikasi secara terus supaya anda boleh muat turun dan pasang versi baharu dengan lebih mudah.\n- Sokongan sambungan untuk peranti jam tangan pintar GloryFit, lengkap dengan paparan konsol data.\n- Tambah perkhidmatan latar belakang untuk memastikan sambungan jam tangan terus stabil tanpa terputus.\n- Sokongan integrasi dengan aplikasi MacroDroid untuk automasi tugas yang lebih pintar.\n- Antara muka mesra pengguna dengan 4 pilihan tab utama serta sokongan dua bahasa.\n- Peningkatan kestabilan keseluruhan aplikasi dan pembaikan pepijat kecil.",
-  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.6/WristPulse-v1.0.6-signed.apk"
+  "latestVersion": "1.0.8",
+  "versionCode": 8,
+  "releaseNotes": "- Memperbaiki paparan peratusan bateri agar lebih tepat dan konsisten.\n- Menyelesaikan masalah masa pada jam tangan tidak selari dengan telefon.",
+  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.8/WristPulse-v1.0.8-signed.apk"
 }
