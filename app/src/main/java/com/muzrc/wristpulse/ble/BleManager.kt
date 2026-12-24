@@ -19,9 +19,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.muzrc.wristpulse.data.AppPreferences
+import com.muzrc.wristpulse.data.HealthDatabaseHelper
 import com.muzrc.wristpulse.model.BleLogEntry
 import com.muzrc.wristpulse.model.ConnectionState
 import com.muzrc.wristpulse.model.GattServiceInfo
+import com.muzrc.wristpulse.model.HealthSnapshot
 import com.muzrc.wristpulse.model.ScannedDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,15 +51,26 @@ class BleManager(
     private val bluetoothAdapter: BluetoothAdapter?
         get() = bluetoothManager?.adapter
 
+    private val healthDb = HealthDatabaseHelper(context)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var bluetoothGatt: BluetoothGatt? = null
     private var rssiJob: Job? = null
     private var scanTimeoutJob: Job? = null
+    private var healthSyncTimeoutJob: Job? = null
     private var currentConnectedMac: String? = null
 
     private val operationQueue = ArrayDeque<() -> Unit>()
     private var isOperationInProgress = false
     private val queueLock = Any()
+
+    // Multi-frame accumulators for active health sync
+    private var stepFrameSum = 0
+    private var hasStepFrames = false
+    private var sleepFrameSum = 0
+    private var hasSleepFrames = false
+    private var latestHrInSync: Int? = null
+    private var latestSpo2InSync: Int? = null
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -85,6 +98,12 @@ class BleManager(
 
     private val _logs = MutableStateFlow<List<BleLogEntry>>(emptyList())
     val logs: StateFlow<List<BleLogEntry>> = _logs.asStateFlow()
+
+    private val _healthSnapshot = MutableStateFlow(healthDb.getLatestSnapshot() ?: HealthSnapshot())
+    val healthSnapshot: StateFlow<HealthSnapshot> = _healthSnapshot.asStateFlow()
+
+    private val _isSyncingHealth = MutableStateFlow(false)
+    val isSyncingHealth: StateFlow<Boolean> = _isSyncingHealth.asStateFlow()
 
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
 
@@ -176,6 +195,81 @@ class BleManager(
             appendLog("BAT", "GloryFit channel 0x55FF not ready yet.", isError = true)
         }
         gatt.readRemoteRssi()
+    }
+
+    fun syncHealthData() {
+        if (_connectionState.value != ConnectionState.CONNECTED || !_gloryChannelReady.value) {
+            appendLog("SYNC", "Watch channel 0x55FF not ready for health sync.", isError = true)
+            return
+        }
+        if (_isSyncingHealth.value) return
+
+        _isSyncingHealth.value = true
+        stepFrameSum = 0
+        hasStepFrames = false
+        sleepFrameSum = 0
+        hasSleepFrames = false
+        latestHrInSync = null
+        latestSpo2InSync = null
+
+        appendLog("SYNC", "Starting health sync (FW, BAT, B2FA, F7FA, 34FA, 3101)...")
+
+        if (_healthSnapshot.value.firmwareVersion.isNullOrBlank()) {
+            writeGloryFitCommand(GloryFitProtocol.buildGetFirmwarePacket(), "TX FW")
+        }
+        writeGloryFitCommand(GloryFitProtocol.buildGetBatteryPacket(), "TX BAT")
+        writeGloryFitCommand(GloryFitProtocol.buildSyncStepsPacket(), "TX STEP")
+        writeGloryFitCommand(GloryFitProtocol.buildSyncHeartRate24hPacket(), "TX HR")
+        writeGloryFitCommand(GloryFitProtocol.buildSyncSpo2Packet(), "TX SPO2")
+        writeGloryFitCommand(GloryFitProtocol.buildSyncSleepPacket(), "TX SLEEP")
+
+        healthSyncTimeoutJob?.cancel()
+        healthSyncTimeoutJob = scope.launch {
+            delay(7_000L)
+            finalizeHealthSync("Sync window completed.")
+        }
+    }
+
+    private fun finalizeHealthSync(reason: String) {
+        if (!_isSyncingHealth.value) return
+        healthSyncTimeoutJob?.cancel()
+        healthSyncTimeoutJob = null
+        _isSyncingHealth.value = false
+
+        val stepsToSave = if (hasStepFrames) stepFrameSum else null
+        val sleepToSave = if (hasSleepFrames) sleepFrameSum else null
+        if (stepsToSave != null || latestHrInSync != null || latestSpo2InSync != null || sleepToSave != null) {
+            persistHealthUpdate(
+                steps = stepsToSave,
+                heartRateBpm = latestHrInSync,
+                spo2Percent = latestSpo2InSync,
+                sleepMinutes = sleepToSave
+            )
+        }
+        appendLog("SYNC", reason)
+    }
+
+    private fun persistHealthUpdate(
+        steps: Int? = null,
+        heartRateBpm: Int? = null,
+        spo2Percent: Int? = null,
+        sleepMinutes: Int? = null,
+        firmwareVersion: String? = null
+    ) {
+        scope.launch {
+            try {
+                val updated = healthDb.upsertToday(
+                    steps = steps,
+                    heartRateBpm = heartRateBpm,
+                    spo2Percent = spo2Percent,
+                    sleepMinutes = sleepMinutes,
+                    firmwareVersion = firmwareVersion
+                )
+                _healthSnapshot.value = updated
+            } catch (e: Exception) {
+                appendLog("DB", "SQLite save error: ${e.message}", isError = true)
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -276,6 +370,7 @@ class BleManager(
     fun release() {
         stopScan()
         stopRssiPolling()
+        healthSyncTimeoutJob?.cancel()
         closeGattInternal()
     }
 
@@ -433,6 +528,9 @@ class BleManager(
                     delay(250L)
                     if (_connectionState.value == ConnectionState.CONNECTED && _gloryChannelReady.value) {
                         writeGloryFitCommand(GloryFitProtocol.buildGetBatteryPacket(), "TX BAT")
+                        if (_healthSnapshot.value.firmwareVersion.isNullOrBlank()) {
+                            writeGloryFitCommand(GloryFitProtocol.buildGetFirmwarePacket(), "TX FW")
+                        }
                     }
                 }
             }
@@ -447,6 +545,8 @@ class BleManager(
 
     private fun handleDisconnectedState() {
         stopRssiPolling()
+        healthSyncTimeoutJob?.cancel()
+        _isSyncingHealth.value = false
         clearQueue()
         _connectionState.value = ConnectionState.DISCONNECTED
         _batteryLevel.value = null
@@ -489,14 +589,7 @@ class BleManager(
                 _lastRxHex.value = hex
                 appendLog("RX 33F2", hex)
 
-                GloryFitProtocol.parseBatteryResponse(value)?.let { level ->
-                    _batteryLevel.value = level
-                    appendLog("BAT", "Battery (GloryFit A2): $level%")
-                }
-
-                GloryFitProtocol.parseFirmwareResponse(value)?.let { fw ->
-                    appendLog("FW", "Firmware: $fw")
-                }
+                handleGloryFitRxPacket(value)
 
                 if (prefs.isRemoteBroadcastEnabled()) {
                     sendAutomationBroadcast(hex)
@@ -506,6 +599,89 @@ class BleManager(
             else -> {
                 val shortUuid = characteristic.uuid.toString().substring(4, 8).uppercase()
                 appendLog("RX $shortUuid", GloryFitProtocol.toHexString(value))
+            }
+        }
+    }
+
+    private fun handleGloryFitRxPacket(value: ByteArray) {
+        // 1. Battery (A2)
+        GloryFitProtocol.parseBatteryResponse(value)?.let { level ->
+            _batteryLevel.value = level
+            appendLog("BAT", "Battery (GloryFit A2): $level%")
+            return
+        }
+
+        // 2. Firmware (A1)
+        GloryFitProtocol.parseFirmwareResponse(value)?.let { fw ->
+            appendLog("FW", "Firmware: $fw")
+            persistHealthUpdate(firmwareVersion = fw)
+            return
+        }
+
+        // 3. Steps (B2 ... B2FD14)
+        if (value[0] == GloryFitProtocol.CMD_STEPS) {
+            if (GloryFitProtocol.isStepsEndPacket(value)) {
+                if (hasStepFrames) {
+                    appendLog("STEP", "Steps sync finished: $stepFrameSum")
+                    persistHealthUpdate(steps = stepFrameSum)
+                } else {
+                    appendLog("STEP", "Steps end marker received (0 new frames).")
+                }
+            } else {
+                GloryFitProtocol.parseStepsFrame(value)?.let { frameSteps ->
+                    stepFrameSum += frameSteps
+                    hasStepFrames = true
+                    appendLog("STEP", "Frame +$frameSteps (total: $stepFrameSum)")
+                }
+            }
+            return
+        }
+
+        // 4. Heart Rate 24h (F7 ... F7FDF3)
+        if (value[0] == GloryFitProtocol.CMD_HEART_RATE_24H) {
+            if (GloryFitProtocol.isHeartRateEndPacket(value)) {
+                latestHrInSync?.let { hr ->
+                    appendLog("HR", "Heart rate sync finished: $hr BPM")
+                    persistHealthUpdate(heartRateBpm = hr)
+                } ?: appendLog("HR", "Heart rate end marker received.")
+            } else {
+                val samples = GloryFitProtocol.parseHeartRateSamples(value)
+                if (samples.isNotEmpty()) {
+                    val lastBpm = samples.last()
+                    latestHrInSync = lastBpm
+                    appendLog("HR", "Samples (${samples.size}), latest: $lastBpm BPM")
+                    persistHealthUpdate(heartRateBpm = lastBpm)
+                }
+            }
+            return
+        }
+
+        // 5. SpO2 (34FA ...)
+        if (value[0] == GloryFitProtocol.CMD_SPO2) {
+            GloryFitProtocol.parseSpo2Response(value)?.let { spo2 ->
+                latestSpo2InSync = spo2
+                appendLog("SPO2", "SpO2: $spo2%")
+                persistHealthUpdate(spo2Percent = spo2)
+            }
+            return
+        }
+
+        // 6. Sleep (3101 ... 3102)
+        if (value[0] == GloryFitProtocol.CMD_SLEEP) {
+            if (GloryFitProtocol.isSleepEndPacket(value)) {
+                if (hasSleepFrames) {
+                    appendLog("SLEEP", "Sleep sync finished: $sleepFrameSum min")
+                    persistHealthUpdate(sleepMinutes = sleepFrameSum)
+                } else {
+                    appendLog("SLEEP", "Sleep end marker received (31-02).")
+                }
+                finalizeHealthSync("All health packets synchronized.")
+            } else {
+                GloryFitProtocol.parseSleepFrameMinutes(value)?.let { mins ->
+                    sleepFrameSum += mins
+                    hasSleepFrames = true
+                    appendLog("SLEEP", "Frame +$mins min (total: $sleepFrameSum min)")
+                }
             }
         }
     }

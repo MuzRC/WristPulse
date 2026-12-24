@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -37,7 +38,9 @@ import com.muzrc.wristpulse.ui.screens.DashboardScreen
 import com.muzrc.wristpulse.ui.screens.SettingsScreen
 import com.muzrc.wristpulse.ui.theme.WristPulseTheme
 import com.muzrc.wristpulse.updater.ApkInstaller
+import com.muzrc.wristpulse.updater.UpdateState
 import com.muzrc.wristpulse.viewmodel.WristPulseViewModel
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -84,11 +87,20 @@ private fun WristPulseApp(
     val scannedDevices by viewModel.bleManager.scannedDevices.collectAsStateWithLifecycle()
     val discoveredServices by viewModel.bleManager.discoveredServices.collectAsStateWithLifecycle()
     val logs by viewModel.bleManager.logs.collectAsStateWithLifecycle()
+    val healthSnapshot by viewModel.bleManager.healthSnapshot.collectAsStateWithLifecycle()
+    val isSyncingHealth by viewModel.bleManager.isSyncingHealth.collectAsStateWithLifecycle()
 
     val updateState by viewModel.updateManager.updateState.collectAsStateWithLifecycle()
     val cachedApkPath by viewModel.updateManager.cachedApkPath.collectAsStateWithLifecycle()
 
     val strings = StringsProvider.forLanguage(language)
+
+    // Safe one-shot auto-install when download finishes (or when user returns after screen-off download)
+    LaunchedEffect(updateState) {
+        val ready = updateState as? UpdateState.ReadyToInstall ?: return@LaunchedEffect
+        delay(350L)
+        viewModel.tryAutoInstallApk(ready.apkPath)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -162,13 +174,17 @@ private fun WristPulseApp(
                         watchName = targetName,
                         watchMac = targetMac,
                         connectionState = connectionState,
+                        gloryChannelReady = gloryChannelReady,
                         batteryLevel = batteryLevel,
                         rssi = rssi,
+                        healthSnapshot = healthSnapshot,
+                        isSyncingHealth = isSyncingHealth,
                         isBluetoothEnabled = isBluetoothEnabled,
                         blePermissionGranted = permissionStatus.bleGranted,
                         onConnectClick = { viewModel.connectTargetWatch() },
                         onDisconnectClick = { viewModel.disconnectWatch() },
                         onRefreshClick = { viewModel.refreshReadings() },
+                        onSyncHealthClick = { viewModel.syncHealthData() },
                         onRequestPermissions = { requestRequiredPermissions() }
                     )
 

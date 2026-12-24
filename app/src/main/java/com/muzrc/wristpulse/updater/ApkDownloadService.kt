@@ -101,6 +101,7 @@ class ApkDownloadService : Service() {
                         old.delete()
                     }
                 }
+                ApkInstaller.resetAutoInstallGuard(finalFile.absolutePath)
 
                 updateManager.updateProgressState(
                     UpdateState.Downloading(
@@ -183,6 +184,11 @@ class ApkDownloadService : Service() {
 
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     notifyProgress(buildCompletedNotification(versionName, finalFile))
+
+                    // Trigger safe one-shot auto-install immediately if screen is ON;
+                    // if screen is OFF, MainActivity triggers it once user returns.
+                    ApkInstaller.tryAutoInstall(applicationContext, finalFile.absolutePath)
+
                     stopSelf()
                 } finally {
                     conn.disconnect()
@@ -321,7 +327,7 @@ class ApkDownloadService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("WristPulse v$versionName Sedia Dipasang")
-            .setContentText("Tekan di sini atau buka Tetapan untuk pasang APK.")
+            .setContentText("Tekan di sini atau buka WristPulse untuk pasang APK.")
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)

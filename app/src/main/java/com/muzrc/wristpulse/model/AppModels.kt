@@ -49,3 +49,13 @@ data class PermissionStatus(
     val notificationsGranted: Boolean,
     val installPackagesGranted: Boolean
 )
+
+data class HealthSnapshot(
+    val dateKey: String = "",
+    val steps: Int? = null,
+    val heartRateBpm: Int? = null,
+    val spo2Percent: Int? = null,
+    val sleepMinutes: Int? = null,
+    val firmwareVersion: String? = null,
+    val updatedAtMs: Long = 0L
+)

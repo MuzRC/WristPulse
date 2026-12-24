@@ -9,6 +9,19 @@ SDK           : compileSdk 35 | targetSdk 35 | minSdk 26
 Bahasa UI     : Dwi-Bahasa (Bahasa Melayu & English)
 
 ------------------------------------------------------------
+0. PERATURAN TERAS SESI (DILARANG DIPADAM)
+------------------------------------------------------------
+1. Jana kod penuh untuk fail yang perlu diperbaiki dan simpan ke dalam folder ZIP sekali dengan laluan fail yang tepat.
+2. Hanya beri pautan muat turun ZIP dalam chat dan jangan tunjuk kod dalam chat. Fail handoff teks juga perlu dikemaskini setiap kali fail ZIP dijana.
+3. Jangan jana kod tanpa arahan daripada pengguna.
+4. Beri arahan Termux git pull, rebase, dan git push supaya tiada ralat semasa push fail melalui Termux.
+5. Sentiasa semak fail yang diperlukan dan minta pengguna berikan fail jika tiada dengan memberikan arahan Termux untuk menyalin fail ke folder berasingan di dalam folder Download telefon (contohnya /sdcard/Download/semakan1/).
+6. Jika kerja jana fail terlalu panjang, sentiasa guna cara jana berfasa dan maklumkan kepada pengguna. Semasa kerja berfasa, jangan jana semula fail dari fasa sebelumnya kecuali jika ada fail yang perlu diubah.
+7. Sentiasa rekod senarai kerja yang sudah dilaksanakan, yang sedang dilaksanakan, dan yang dalam perancangan untuk dilaksanakan.
+8. Semak jika aplikasi mempunyai butang kemas kini manual (manual update) dalam aplikasi yang memuat turun kemas kini terus-menerus walaupun skrin dimatikan (screen off), memasang kemas kini secara automatik selepas muat turun selesai, dan mengelakkan aplikasi membeku (install freeze).
+9. Rekod struktur fail yang dijana, diubah, dipadam, atau ditambah.
+
+------------------------------------------------------------
 1. SPESIFIKASI JAM SASARAN & PROTOKOL DISAHKAN
 ------------------------------------------------------------
 Model Jam     : AOLON GTR ULTRA
@@ -26,13 +39,13 @@ UUID Penting:
 - CCCD Descriptor : 00002902-0000-1000-8000-00805f9b34fb (0x2902)
 
 Arahan Disahkan dari Log Rasmi GloryFit (20261224.log, BLE4 = 0x33F1/0x33F2):
-- Bateri      : TX `A2` -> RX `A2 XX` (cth: `A2 3C` = 60%)
-- Firmware    : TX `A1` -> RX `A1` + ASCII (`RH281LKQMV008721`)
-- Selaras Masa: TX `A3 YYYY(BE) MM DD HH mm ss` (8 bait, tiada checksum; cth: `A307EA0C180E2C2F`)
-- Langkah     : TX `B2FA` -> RX `B2 ...` hingga `B2FD14`
-- Nadi 24 Jam : TX `F7FA YYYY MM DD HH mm` -> RX `F7 ...` hingga `F7FDF3`
-- SpO2        : TX `34FA` -> RX `34FA ...`
-- Tidur       : TX `3101` -> RX `3101 ...` hingga `3102`
+- Bateri      : TX A2 -> RX A2 XX (cth: A2 3C = 60%)
+- Firmware    : TX A1 -> RX A1 + ASCII (RH281LKQMV008721)
+- Selaras Masa: TX A3 YYYY(BE) MM DD HH mm ss (8 bait, tiada checksum; cth: A307EA0C180E2C2F)
+- Langkah     : TX B2FA -> RX B2 ... hingga B2FD14
+- Nadi 24 Jam : TX F7FA YYYY MM DD HH mm -> RX F7 ... hingga F7FDF3
+- SpO2        : TX 34FA -> RX 34FA ...
+- Tidur       : TX 3101 -> RX 3101 ... hingga 3102
 - Getar/Cari  : Belum dirakam dalam log sesi ini (perlu sahkan kemudian).
 
 Broadcast Automasi (MacroDroid):
@@ -44,7 +57,7 @@ AMARAN KERAS:
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 3 + FIX BATERI)
+2. STRUKTUR DIREKTORI SEMASA (FASA 4A)
 ------------------------------------------------------------
 WristPulse/
 ├── .github/
@@ -69,7 +82,8 @@ WristPulse/
         │   │   ├── BleManager.kt
         │   │   └── GloryFitProtocol.kt
         │   ├── data/
-        │   │   └── AppPreferences.kt
+        │   │   ├── AppPreferences.kt
+        │   │   └── HealthDatabaseHelper.kt      [BARU - Fasa 4A]
         │   ├── i18n/
         │   │   └── AppStrings.kt
         │   ├── model/
@@ -107,29 +121,43 @@ WristPulse/
                 └── file_paths.xml
 
 ------------------------------------------------------------
-3. STATUS KERJA & FASA PEMBANGUNAN
+3. REKOD KERJA (SUDAH / SEDANG / PERANCANGAN)
 ------------------------------------------------------------
-[SELESAI - FASA 1]
-- Rangka projek Android Kotlin + Jetpack Compose + Material 3 (R8 aktif untuk release).
-- Navigasi 4 tab: Utama (Dashboard), Kawalan (Control), Konsol BLE (Lab), Tetapan (Settings).
-- Dwi-bahasa penuh (BM / EN) & pilihan tema (Gelap lalai / Cerah / Sistem).
-- Teras BLE (BleManager.kt) dengan Operation Queue, imbasan BLE, sambungan terus MAC 78:02:B7:58:7E:F2.
+[SUDAH DILAKSANAKAN]
+- FASA 1: Rangka projek Android Kotlin + Jetpack Compose + Material 3 (R8 aktif), 4 tab navigasi, dwi-bahasa (BM/EN), tema, teras BLE (BleManager.kt + Operation Queue).
+- FASA 2: WristPulseApplication.kt, GloryFitProtocol.kt, BleForegroundService.kt, saluran dwi-hala 0x33F1/0x33F2, Konsol Hex manual, pencetus siaran MacroDroid.
+- FASA 3: Sistem In-App Updater (UpdateManager, ApkDownloadService, ApkInstaller, FileProvider) & GitHub Actions workflow.
+- FIX PROTOKOL BATERI & MASA: Bacaan bateri A2, penyelarasan masa 8-bait A3, auto-hantar A2 selepas NOTIFY 0x33F2, penghurai firmware A1.
+- FASA 4A:
+  * Tambah penghurai & arahan kesihatan dalam GloryFitProtocol.kt & BleManager.kt: Langkah (B2FA), Nadi 24 Jam (F7FA), SpO2 (34FA), dan Tidur (3101).
+  * Tambah pangkalan data offline SQLite (HealthDatabaseHelper.kt) untuk menyimpan bacaan harian & versi firmware.
+  * Kemas kini DashboardScreen.kt kepada grid 2x2 (Langkah, Nadi, SpO2, Tidur) dengan butang Segerak Kesihatan & masa segerak terakhir.
+  * Naik taraf In-App Updater (ApkInstaller.kt, ApkDownloadService.kt, MainActivity.kt): muat turun kekal jalan semasa skrin padam (ForegroundService + WakeLock), auto-install satu-kali (one-shot) selepas muat turun selesai, dan kawalan anti-beku (install freeze).
 
-[SELESAI - FASA 2]
-- WristPulseApplication.kt, GloryFitProtocol.kt, BleForegroundService.kt (connectedDevice).
-- Saluran dwi-hala 0x33F1/0x33F2, Konsol Hex manual, dan pencetus siaran MacroDroid.
+[SEDANG DILAKSANAKAN]
+- Ujian lapangan Fasa 4A pada jam AOLON GTR ULTRA (sahkan hasil huraian bait B2FA, F7FA, 34FA, 3101 melalui tab Konsol BLE).
 
-[SELESAI - FASA 3]
-- Sistem In-App Updater penuh (UpdateManager, ApkDownloadService, ApkInstaller, FileProvider).
-- Workflow GitHub Actions (.github/workflows/build-apk.yml) dengan kunci Gradle 8.9 & baiki petik versionName.
+[DALAM PERANCANGAN]
+- FASA 4B: Tambah NotificationListenerService (penapis kata kunci WhatsApp & amaran bateri/suhu telefon ke jam).
+- FASA 4C: Tangkap & sahkan kod hex Find Watch/Getar serta format notifikasi WhatsApp daripada log GloryFit (20261224.log), dan tambah graf sejarah kesihatan 7 hari daripada SQLite.
 
-[SELESAI - FIX PROTOKOL BATERI & MASA]
-- Bacaan bateri kini menggunakan arahan rasmi GloryFit/UTE `A2` pada 0x33F1 dan menghurai balasan `A2 <percent>` dari 0x33F2 (abaikan bacaan statik 0x2A19 = 100%).
-- Penyelarasan masa ditukar kepada format sebenar 8 bait `A3 YYYY MM DD HH mm ss` (tanpa checksum).
-- Auto-hantar `A2` 250ms selepas langganan NOTIFY 0x33F2 berjaya, dan butang Muat Semula kini menghantar `A2`.
-- Penghurai versi firmware `A1` turut ditambah untuk paparan log `FW`.
+------------------------------------------------------------
+4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 4A)
+------------------------------------------------------------
+[DITAMBAH]
+- app/src/main/java/com/muzrc/wristpulse/data/HealthDatabaseHelper.kt
 
-[CADANGAN FASA 4 - SETERUSNYA]
-- Tangkap kod hex Find Watch/Getar (dan notifikasi WhatsApp) dari `20261224.log` jika ditekan dalam GloryFit.
-- Tambah penghurai data langkah (`B2FA`), nadi 24 jam (`F7FA`), SpO2 (`34FA`), dan tidur (`3101`) ke papan pemuka Utama + pangkalan data offline (Room/SQLite).
-- Tambah NotificationListenerService (penapis kata kunci WhatsApp & amaran bateri/suhu telefon).
+[DIUBAH]
+- app/src/main/java/com/muzrc/wristpulse/model/AppModels.kt
+- app/src/main/java/com/muzrc/wristpulse/ble/GloryFitProtocol.kt
+- app/src/main/java/com/muzrc/wristpulse/ble/BleManager.kt
+- app/src/main/java/com/muzrc/wristpulse/updater/ApkInstaller.kt
+- app/src/main/java/com/muzrc/wristpulse/updater/ApkDownloadService.kt
+- app/src/main/java/com/muzrc/wristpulse/i18n/AppStrings.kt
+- app/src/main/java/com/muzrc/wristpulse/ui/screens/DashboardScreen.kt
+- app/src/main/java/com/muzrc/wristpulse/viewmodel/WristPulseViewModel.kt
+- app/src/main/java/com/muzrc/wristpulse/MainActivity.kt
+- handoff.txt
+
+[DIPADAM]
+- Tiada

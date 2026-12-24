@@ -25,12 +25,15 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Watch
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,10 +50,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.muzrc.wristpulse.i18n.AppStrings
 import com.muzrc.wristpulse.model.ConnectionState
+import com.muzrc.wristpulse.model.HealthSnapshot
 import com.muzrc.wristpulse.ui.theme.CyanSecondary
 import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
 import com.muzrc.wristpulse.ui.theme.ErrorRed
 import com.muzrc.wristpulse.ui.theme.WarningAmber
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun DashboardScreen(
@@ -58,13 +66,17 @@ fun DashboardScreen(
     watchName: String,
     watchMac: String,
     connectionState: ConnectionState,
+    gloryChannelReady: Boolean,
     batteryLevel: Int?,
     rssi: Int?,
+    healthSnapshot: HealthSnapshot,
+    isSyncingHealth: Boolean,
     isBluetoothEnabled: Boolean,
     blePermissionGranted: Boolean,
     onConnectClick: () -> Unit,
     onDisconnectClick: () -> Unit,
     onRefreshClick: () -> Unit,
+    onSyncHealthClick: () -> Unit,
     onRequestPermissions: () -> Unit
 ) {
     val scrollState = rememberScrollState()
@@ -127,6 +139,13 @@ fun DashboardScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (!healthSnapshot.firmwareVersion.isNullOrBlank()) {
+                                Text(
+                                    text = "${strings.firmwareLabel}: ${healthSnapshot.firmwareVersion}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyanSecondary
+                                )
+                            }
                         }
                     }
 
@@ -295,49 +314,123 @@ fun DashboardScreen(
             }
         }
 
-        // Health Overview (Phase 2 slots)
-        Text(
-            text = strings.healthOverview,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp)
-        )
+        // Health Overview Header + Sync Button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = strings.healthOverview,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val syncTimeLabel = if (healthSnapshot.updatedAtMs > 0L) {
+                    val formatted = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+                        .format(Date(healthSnapshot.updatedAtMs))
+                    "${strings.lastSyncedPrefix}: $formatted"
+                } else {
+                    strings.notSyncedYet
+                }
+                Text(
+                    text = syncTimeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
+            Button(
+                onClick = onSyncHealthClick,
+                enabled = connectionState == ConnectionState.CONNECTED && gloryChannelReady && !isSyncingHealth,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CyanSecondary)
+            ) {
+                if (isSyncingHealth) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.Black
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.syncingHealth, color = Color.Black, fontWeight = FontWeight.SemiBold)
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Sync,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.btnSyncHealth, color = Color.Black, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // 2x2 Health Metric Grid (Steps, Heart Rate, SpO2, Sleep)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            HealthPlaceholderCard(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Default.Favorite,
-                iconTint = Color(0xFFF43F5E),
-                title = strings.heartRate,
-                value = "--",
-                subtitle = strings.phase2Soon
-            )
-            HealthPlaceholderCard(
+            val stepsText = healthSnapshot.steps?.let {
+                NumberFormat.getIntegerInstance(Locale.US).format(it)
+            } ?: "--"
+            HealthMetricCard(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Default.DirectionsWalk,
                 iconTint = EmeraldPrimary,
                 title = strings.steps,
-                value = "--",
-                subtitle = strings.phase2Soon
+                value = stepsText,
+                subtitle = strings.stepsUnit
             )
-            HealthPlaceholderCard(
+
+            val hrText = healthSnapshot.heartRateBpm?.toString() ?: "--"
+            HealthMetricCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.Favorite,
+                iconTint = Color(0xFFF43F5E),
+                title = strings.heartRate,
+                value = hrText,
+                subtitle = strings.bpmUnit
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val spo2Text = healthSnapshot.spo2Percent?.let { "$it%" } ?: "--%"
+            HealthMetricCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.WaterDrop,
+                iconTint = CyanSecondary,
+                title = strings.spo2,
+                value = spo2Text,
+                subtitle = "34FA"
+            )
+
+            val sleepText = healthSnapshot.sleepMinutes?.let { mins ->
+                val h = mins / 60
+                val m = mins % 60
+                "${h}j ${m}m"
+            } ?: "--"
+            HealthMetricCard(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Default.NightsStay,
                 iconTint = Color(0xFF818CF8),
                 title = strings.sleep,
-                value = "--",
-                subtitle = strings.phase2Soon
+                value = sleepText,
+                subtitle = "3101"
             )
         }
     }
 }
 
 @Composable
-private fun HealthPlaceholderCard(
+private fun HealthMetricCard(
     modifier: Modifier,
     icon: ImageVector,
     iconTint: Color,
@@ -350,11 +443,27 @@ private fun HealthPlaceholderCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(text = value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(text = title, style = MaterialTheme.typography.labelMedium)
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,

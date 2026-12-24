@@ -116,6 +116,11 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
         bleManager.refreshBatteryAndRssi()
     }
 
+    fun syncHealthData() {
+        refreshSystemStatus()
+        bleManager.syncHealthData()
+    }
+
     fun toggleScan() {
         refreshSystemStatus()
         if (bleManager.isScanning.value) {
@@ -154,6 +159,10 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     fun installApk(apkPath: String) {
         ApkInstaller.installApk(app, apkPath)
+    }
+
+    fun tryAutoInstallApk(apkPath: String) {
+        ApkInstaller.tryAutoInstall(app, apkPath)
     }
 
     fun refreshSystemStatus() {
