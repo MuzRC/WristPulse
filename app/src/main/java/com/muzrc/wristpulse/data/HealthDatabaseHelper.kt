@@ -169,6 +169,26 @@ class HealthDatabaseHelper(context: Context) : SQLiteOpenHelper(
         return list
     }
 
+    @Synchronized
+    fun getAllHistory(): List<HealthSnapshot> {
+        val list = mutableListOf<HealthSnapshot>()
+        readableDatabase.query(
+            TABLE_SNAPSHOTS,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "$COL_DATE_KEY DESC",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(readRow(cursor))
+            }
+        }
+        return list
+    }
+
     private fun readRow(cursor: android.database.Cursor): HealthSnapshot {
         fun getIntOrNull(column: String): Int? {
             val idx = cursor.getColumnIndex(column)

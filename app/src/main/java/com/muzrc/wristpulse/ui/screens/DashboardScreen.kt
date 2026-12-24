@@ -1,5 +1,11 @@
 package com.muzrc.wristpulse.ui.screens
 
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +28,7 @@ import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Refresh
@@ -48,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.muzrc.wristpulse.i18n.AppStrings
@@ -57,6 +65,7 @@ import com.muzrc.wristpulse.ui.theme.CyanSecondary
 import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
 import com.muzrc.wristpulse.ui.theme.ErrorRed
 import com.muzrc.wristpulse.ui.theme.WarningAmber
+import java.io.File
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -80,8 +89,10 @@ fun DashboardScreen(
     onDisconnectClick: () -> Unit,
     onRefreshClick: () -> Unit,
     onSyncHealthClick: () -> Unit,
+    onGetAllHealthHistory: () -> List<HealthSnapshot>,
     onRequestPermissions: () -> Unit
 ) {
+    val context = LocalContext.current
     val scrollState = rememberScrollState()
 
     Column(
@@ -430,10 +441,24 @@ fun DashboardScreen(
             )
         }
 
-        // 7-Day Health History Card (SQLite Offline)
+        // 7-Day Health History Card (SQLite Offline + CSV Export)
         HealthHistoryCard(
             strings = strings,
-            history = healthHistory
+            history = healthHistory,
+            onExportCsvClick = {
+                val allRecords = onGetAllHealthHistory()
+                if (allRecords.isEmpty()) {
+                    Toast.makeText(context, strings.csvNoDataMsg, Toast.LENGTH_SHORT).show()
+                } else {
+                    val fileName = exportHealthHistoryToCsv(context, allRecords)
+                    val msg = if (fileName != null) {
+                        "${strings.csvExportedMsg} $fileName"
+                    } else {
+                        strings.csvExportFailedMsg
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            }
         )
     }
 }
@@ -441,7 +466,8 @@ fun DashboardScreen(
 @Composable
 private fun HealthHistoryCard(
     strings: AppStrings,
-    history: List<HealthSnapshot>
+    history: List<HealthSnapshot>,
+    onExportCsvClick: () -> Unit
 ) {
     val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     val maxSteps = (history.mapNotNull { it.steps }.maxOrNull() ?: 0).coerceAtLeast(1)
@@ -455,19 +481,42 @@ private fun HealthHistoryCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = null,
-                    tint = EmeraldPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = strings.healthHistoryTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.healthHistoryTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onExportCsvClick,
+                    enabled = history.isNotEmpty(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FileDownload,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(strings.exportCsvBtn, style = MaterialTheme.typography.labelMedium)
+                }
             }
 
             if (history.isEmpty()) {
@@ -538,6 +587,61 @@ private fun HealthHistoryCard(
                 }
             }
         }
+    }
+}
+
+private fun exportHealthHistoryToCsv(context: Context, records: List<HealthSnapshot>): String? {
+    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    val fileName = "WristPulse_Health_$stamp.csv"
+    val timeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+
+    val sb = StringBuilder()
+    sb.appendLine("date,steps,heart_rate_bpm,spo2_percent,sleep_minutes,firmware,updated_at")
+    records.forEach { item ->
+        val updatedStr = if (item.updatedAtMs > 0L) timeFmt.format(Date(item.updatedAtMs)) else ""
+        sb.appendLine(
+            listOf(
+                item.dateKey,
+                item.steps?.toString().orEmpty(),
+                item.heartRateBpm?.toString().orEmpty(),
+                item.spo2Percent?.toString().orEmpty(),
+                item.sleepMinutes?.toString().orEmpty(),
+                item.firmwareVersion.orEmpty().replace(",", " "),
+                updatedStr
+            ).joinToString(",")
+        )
+    }
+    val content = sb.toString()
+
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "text/csv")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return null
+            resolver.openOutputStream(uri)?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: return null
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            fileName
+        } else {
+            val fallbackDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: context.filesDir
+            if (!fallbackDir.exists()) fallbackDir.mkdirs()
+            val outFile = File(fallbackDir, fileName)
+            outFile.writeText(content, Charsets.UTF_8)
+            outFile.absolutePath
+        }
+    } catch (_: Exception) {
+        null
     }
 }
 

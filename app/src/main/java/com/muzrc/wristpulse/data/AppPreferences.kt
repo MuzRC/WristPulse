@@ -102,6 +102,41 @@ class AppPreferences(context: Context) {
         prefs.edit().putInt(KEY_HIGH_TEMP_THRESHOLD_C, tempC.coerceIn(35, 55)).apply()
     }
 
+    // Phase 5: Daily Automation (Auto-Reconnect, Periodic Auto-Sync, Daily Auto-Time)
+    fun isAutoReconnectEnabled(): Boolean {
+        return prefs.getBoolean(KEY_AUTO_RECONNECT, true)
+    }
+
+    fun setAutoReconnectEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_RECONNECT, enabled).apply()
+    }
+
+    fun getAutoSyncIntervalMinutes(): Int {
+        val value = prefs.getInt(KEY_AUTO_SYNC_INTERVAL_MIN, 60)
+        return if (value in listOf(0, 30, 60, 120)) value else 60
+    }
+
+    fun setAutoSyncIntervalMinutes(minutes: Int) {
+        val valid = if (minutes in listOf(0, 30, 60, 120)) minutes else 0
+        prefs.edit().putInt(KEY_AUTO_SYNC_INTERVAL_MIN, valid).apply()
+    }
+
+    fun isAutoSyncTimeDailyEnabled(): Boolean {
+        return prefs.getBoolean(KEY_AUTO_SYNC_TIME_DAILY, true)
+    }
+
+    fun setAutoSyncTimeDailyEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_SYNC_TIME_DAILY, enabled).apply()
+    }
+
+    fun getLastAutoTimeSyncDate(): String {
+        return prefs.getString(KEY_LAST_AUTO_TIME_SYNC_DATE, "") ?: ""
+    }
+
+    fun setLastAutoTimeSyncDate(dateKey: String) {
+        prefs.edit().putString(KEY_LAST_AUTO_TIME_SYNC_DATE, dateKey).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "wristpulse_prefs"
         private const val KEY_LANGUAGE = "language"
@@ -115,5 +150,9 @@ class AppPreferences(context: Context) {
         private const val KEY_PHONE_ALERTS_ENABLED = "phone_alerts_enabled"
         private const val KEY_LOW_BATTERY_THRESHOLD = "low_battery_threshold"
         private const val KEY_HIGH_TEMP_THRESHOLD_C = "high_temp_threshold_c"
+        private const val KEY_AUTO_RECONNECT = "auto_reconnect_enabled"
+        private const val KEY_AUTO_SYNC_INTERVAL_MIN = "auto_sync_interval_min"
+        private const val KEY_AUTO_SYNC_TIME_DAILY = "auto_sync_time_daily"
+        private const val KEY_LAST_AUTO_TIME_SYNC_DATE = "last_auto_time_sync_date"
     }
 }

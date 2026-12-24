@@ -12,6 +12,7 @@ import com.muzrc.wristpulse.ble.GloryFitProtocol
 import com.muzrc.wristpulse.model.AppLanguage
 import com.muzrc.wristpulse.model.AppThemeMode
 import com.muzrc.wristpulse.model.BottomTab
+import com.muzrc.wristpulse.model.HealthSnapshot
 import com.muzrc.wristpulse.model.PermissionStatus
 import com.muzrc.wristpulse.model.ScannedDevice
 import com.muzrc.wristpulse.service.BleForegroundService
@@ -47,6 +48,15 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _keepAliveEnabled = MutableStateFlow(prefs.isKeepAliveEnabled())
     val keepAliveEnabled: StateFlow<Boolean> = _keepAliveEnabled.asStateFlow()
+
+    private val _autoReconnectEnabled = MutableStateFlow(prefs.isAutoReconnectEnabled())
+    val autoReconnectEnabled: StateFlow<Boolean> = _autoReconnectEnabled.asStateFlow()
+
+    private val _autoSyncIntervalMinutes = MutableStateFlow(prefs.getAutoSyncIntervalMinutes())
+    val autoSyncIntervalMinutes: StateFlow<Int> = _autoSyncIntervalMinutes.asStateFlow()
+
+    private val _autoSyncTimeDailyEnabled = MutableStateFlow(prefs.isAutoSyncTimeDailyEnabled())
+    val autoSyncTimeDailyEnabled: StateFlow<Boolean> = _autoSyncTimeDailyEnabled.asStateFlow()
 
     private val _remoteBroadcastEnabled = MutableStateFlow(prefs.isRemoteBroadcastEnabled())
     val remoteBroadcastEnabled: StateFlow<Boolean> = _remoteBroadcastEnabled.asStateFlow()
@@ -98,8 +108,28 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
                 BleForegroundService.start(app)
             }
         } else {
+            bleManager.cancelPendingReconnect()
             BleForegroundService.stop(app)
         }
+    }
+
+    fun setAutoReconnectEnabled(enabled: Boolean) {
+        prefs.setAutoReconnectEnabled(enabled)
+        _autoReconnectEnabled.value = enabled
+        if (!enabled) {
+            bleManager.cancelPendingReconnect()
+        }
+    }
+
+    fun setAutoSyncIntervalMinutes(minutes: Int) {
+        prefs.setAutoSyncIntervalMinutes(minutes)
+        _autoSyncIntervalMinutes.value = prefs.getAutoSyncIntervalMinutes()
+        bleManager.refreshAutoSyncSchedule()
+    }
+
+    fun setAutoSyncTimeDailyEnabled(enabled: Boolean) {
+        prefs.setAutoSyncTimeDailyEnabled(enabled)
+        _autoSyncTimeDailyEnabled.value = enabled
     }
 
     fun setRemoteBroadcastEnabled(enabled: Boolean) {
@@ -141,6 +171,10 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
             title = "WristPulse Ujian",
             body = "Notifikasi pintar aktif"
         )
+    }
+
+    fun getAllHealthHistoryForExport(): List<HealthSnapshot> {
+        return bleManager.getAllHealthHistory()
     }
 
     fun selectScannedDevice(device: ScannedDevice) {

@@ -66,7 +66,13 @@ class BleManager(
     private var rssiJob: Job? = null
     private var scanTimeoutJob: Job? = null
     private var stageWatchdogJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var periodicSyncJob: Job? = null
     private var currentConnectedMac: String? = null
+
+    @Volatile
+    private var manualDisconnectRequested = false
+    private var reconnectAttempt = 0
 
     private val operationQueue = ArrayDeque<() -> Unit>()
     private var isOperationInProgress = false
@@ -139,8 +145,24 @@ class BleManager(
         }
     }
 
+    fun getAllHealthHistory(): List<HealthSnapshot> = healthDb.getAllHistory()
+
+    fun refreshAutoSyncSchedule() {
+        if (_connectionState.value == ConnectionState.CONNECTED && _gloryChannelReady.value) {
+            startPeriodicAutoSync()
+        } else {
+            stopPeriodicAutoSync()
+        }
+    }
+
+    fun cancelPendingReconnect() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectAttempt = 0
+    }
+
     @SuppressLint("MissingPermission")
-    fun connect(macAddress: String) {
+    fun connect(macAddress: String, isAutoRetry: Boolean = false) {
         if (!hasBlePermissions()) {
             appendLog("PERM", "BLE permissions missing.", isError = true)
             return
@@ -149,6 +171,11 @@ class BleManager(
         if (adapter == null || !adapter.isEnabled) {
             appendLog("BT", "Bluetooth adapter unavailable or turned off.", isError = true)
             return
+        }
+
+        if (!isAutoRetry) {
+            manualDisconnectRequested = false
+            cancelPendingReconnect()
         }
 
         stopScan()
@@ -168,7 +195,7 @@ class BleManager(
             _batteryLevel.value = null
             _rssi.value = null
             _gloryChannelReady.value = false
-            appendLog("GATT", "Connecting to $normalizedMac ...")
+            appendLog("GATT", if (isAutoRetry) "Auto-reconnecting to $normalizedMac ..." else "Connecting to $normalizedMac ...")
 
             bluetoothGatt = device.connectGatt(
                 context,
@@ -184,6 +211,9 @@ class BleManager(
 
     @SuppressLint("MissingPermission")
     fun disconnect() {
+        manualDisconnectRequested = true
+        cancelPendingReconnect()
+        stopPeriodicAutoSync()
         if (!hasBlePermissions()) return
         stopRssiPolling()
         val gatt = bluetoothGatt
@@ -211,9 +241,8 @@ class BleManager(
     }
 
     /**
-     * Phase 4C.2: Sequential health sync.
+     * Sequential health sync:
      * Sends B2FA -> waits for B2FD -> F7FA -> waits for F7FD -> 34FA -> waits for idle/34FD -> 3101 -> waits for 3102.
-     * Prevents watch RX stream truncation when multi-day history is present.
      */
     fun syncHealthData() {
         if (_connectionState.value != ConnectionState.CONNECTED || !_gloryChannelReady.value) {
@@ -241,6 +270,62 @@ class BleManager(
             delay(350L)
             if (_isSyncingHealth.value && _connectionState.value == ConnectionState.CONNECTED) {
                 enterSyncStage(HealthSyncStage.STEPS)
+            }
+        }
+    }
+
+    private fun startPeriodicAutoSync() {
+        stopPeriodicAutoSync()
+        val intervalMin = prefs.getAutoSyncIntervalMinutes()
+        if (intervalMin <= 0) return
+
+        appendLog("AUTO", "Periodic auto-sync active (every ${intervalMin}m).")
+        periodicSyncJob = scope.launch {
+            while (isActive && _connectionState.value == ConnectionState.CONNECTED && _gloryChannelReady.value) {
+                delay(intervalMin * 60_000L)
+                if (_connectionState.value == ConnectionState.CONNECTED &&
+                    _gloryChannelReady.value &&
+                    !_isSyncingHealth.value
+                ) {
+                    appendLog("AUTO", "Running scheduled health sync (${intervalMin}m)...")
+                    syncHealthData()
+                }
+            }
+        }
+    }
+
+    private fun stopPeriodicAutoSync() {
+        periodicSyncJob?.cancel()
+        periodicSyncJob = null
+    }
+
+    private fun scheduleAutoReconnectIfEligible() {
+        if (manualDisconnectRequested) return
+        if (!prefs.isAutoReconnectEnabled() || !prefs.isKeepAliveEnabled()) return
+        if (!hasBlePermissions() || !isBluetoothEnabled()) return
+
+        val mac = currentConnectedMac ?: prefs.getTargetMac()
+        if (!BluetoothAdapter.checkBluetoothAddress(mac)) return
+
+        if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
+            appendLog("AUTO", "Auto-reconnect paused after $MAX_RECONNECT_ATTEMPTS attempts.")
+            return
+        }
+
+        val backoffSec = RECONNECT_BACKOFF_SECONDS[reconnectAttempt.coerceAtMost(RECONNECT_BACKOFF_SECONDS.lastIndex)]
+        reconnectAttempt++
+
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            appendLog("AUTO", "Auto-reconnect in ${backoffSec}s (attempt $reconnectAttempt/$MAX_RECONNECT_ATTEMPTS)...")
+            delay(backoffSec * 1_000L)
+            if (!manualDisconnectRequested &&
+                _connectionState.value == ConnectionState.DISCONNECTED &&
+                prefs.isAutoReconnectEnabled() &&
+                isBluetoothEnabled() &&
+                hasBlePermissions()
+            ) {
+                connect(mac, isAutoRetry = true)
             }
         }
     }
@@ -556,6 +641,9 @@ class BleManager(
     }
 
     fun release() {
+        manualDisconnectRequested = true
+        cancelPendingReconnect()
+        stopPeriodicAutoSync()
         stopScan()
         stopRssiPolling()
         stageWatchdogJob?.cancel()
@@ -595,6 +683,7 @@ class BleManager(
 
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
+                    cancelPendingReconnect()
                     _connectionState.value = ConnectionState.CONNECTED
                     appendLog("GATT", "Connected! Discovering services...")
                     gatt.discoverServices()
@@ -710,12 +799,24 @@ class BleManager(
             if (charUuid == BleConstants.GLORYFIT_RX_NOTIFY_UUID && status == BluetoothGatt.GATT_SUCCESS) {
                 _gloryChannelReady.value = true
                 appendLog("GLORY", "GloryFit TX (0x33F1) & RX (0x33F2) ready.")
+                startPeriodicAutoSync()
+
                 scope.launch {
                     delay(250L)
                     if (_connectionState.value == ConnectionState.CONNECTED && _gloryChannelReady.value) {
                         writeGloryFitCommand(GloryFitProtocol.buildGetBatteryPacket(), "TX BAT")
                         if (_healthSnapshot.value.firmwareVersion.isNullOrBlank()) {
                             writeGloryFitCommand(GloryFitProtocol.buildGetFirmwarePacket(), "TX FW")
+                        }
+                        if (prefs.isAutoSyncTimeDailyEnabled()) {
+                            val todayKey = healthDb.todayDateKey()
+                            if (prefs.getLastAutoTimeSyncDate() != todayKey) {
+                                delay(350L)
+                                if (_connectionState.value == ConnectionState.CONNECTED && _gloryChannelReady.value) {
+                                    writeGloryFitCommand(GloryFitProtocol.buildSyncTimePacket(), "TX TIME AUTO")
+                                    prefs.setLastAutoTimeSyncDate(todayKey)
+                                }
+                            }
                         }
                     }
                 }
@@ -731,6 +832,7 @@ class BleManager(
 
     private fun handleDisconnectedState() {
         stopRssiPolling()
+        stopPeriodicAutoSync()
         synchronized(syncLock) {
             syncStage = HealthSyncStage.IDLE
         }
@@ -743,6 +845,8 @@ class BleManager(
         _rssi.value = null
         _gloryChannelReady.value = false
         closeGattInternal()
+
+        scheduleAutoReconnectIfEligible()
     }
 
     private fun handleCharacteristicRead(
@@ -794,21 +898,18 @@ class BleManager(
     }
 
     private fun handleGloryFitRxPacket(value: ByteArray) {
-        // 1. Battery (A2)
         GloryFitProtocol.parseBatteryResponse(value)?.let { level ->
             _batteryLevel.value = level
             appendLog("BAT", "Battery (GloryFit A2): $level%")
             return
         }
 
-        // 2. Firmware (A1)
         GloryFitProtocol.parseFirmwareResponse(value)?.let { fw ->
             appendLog("FW", "Firmware: $fw")
             persistFirmwareUpdate(fw)
             return
         }
 
-        // 3. Steps (B2 ... B2-FD-14)
         if (value[0] == GloryFitProtocol.CMD_STEPS) {
             if (GloryFitProtocol.isStepsEndPacket(value)) {
                 appendLog("STEP", "Steps end marker received (B2-FD).")
@@ -827,7 +928,6 @@ class BleManager(
             return
         }
 
-        // 4. Heart Rate 24h (F7 ... F7-FD-F3)
         if (value[0] == GloryFitProtocol.CMD_HEART_RATE_24H) {
             if (GloryFitProtocol.isHeartRateEndPacket(value)) {
                 appendLog("HR", "Heart rate end marker received (F7-FD).")
@@ -848,7 +948,6 @@ class BleManager(
             return
         }
 
-        // 5. SpO2 (34-FA ... [34-FD])
         if (value[0] == GloryFitProtocol.CMD_SPO2) {
             if (GloryFitProtocol.isSpo2EndPacket(value)) {
                 appendLog("SPO2", "SpO2 end marker received (34-FD).")
@@ -867,7 +966,6 @@ class BleManager(
             return
         }
 
-        // 6. Sleep (31-01 ... 31-02)
         if (value[0] == GloryFitProtocol.CMD_SLEEP) {
             if (GloryFitProtocol.isSleepEndPacket(value)) {
                 appendLog("SLEEP", "Sleep end marker received (31-02).")
@@ -988,5 +1086,10 @@ class BleManager(
         _logs.update { current ->
             (listOf(entry) + current).take(400)
         }
+    }
+
+    companion object {
+        private const val MAX_RECONNECT_ATTEMPTS = 8
+        private val RECONNECT_BACKOFF_SECONDS = listOf(5L, 10L, 20L, 30L, 45L, 60L)
     }
 }

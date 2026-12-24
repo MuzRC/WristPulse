@@ -77,6 +77,9 @@ private fun WristPulseApp(
     val targetName by viewModel.targetName.collectAsStateWithLifecycle()
     val targetMac by viewModel.targetMac.collectAsStateWithLifecycle()
     val keepAliveEnabled by viewModel.keepAliveEnabled.collectAsStateWithLifecycle()
+    val autoReconnectEnabled by viewModel.autoReconnectEnabled.collectAsStateWithLifecycle()
+    val autoSyncIntervalMinutes by viewModel.autoSyncIntervalMinutes.collectAsStateWithLifecycle()
+    val autoSyncTimeDailyEnabled by viewModel.autoSyncTimeDailyEnabled.collectAsStateWithLifecycle()
     val remoteBroadcastEnabled by viewModel.remoteBroadcastEnabled.collectAsStateWithLifecycle()
     val smartNotifEnabled by viewModel.smartNotifEnabled.collectAsStateWithLifecycle()
     val whatsappKeywords by viewModel.whatsappKeywords.collectAsStateWithLifecycle()
@@ -197,6 +200,7 @@ private fun WristPulseApp(
                         onDisconnectClick = { viewModel.disconnectWatch() },
                         onRefreshClick = { viewModel.refreshReadings() },
                         onSyncHealthClick = { viewModel.syncHealthData() },
+                        onGetAllHealthHistory = { viewModel.getAllHealthHistoryForExport() },
                         onRequestPermissions = { requestRequiredPermissions() }
                     )
 
@@ -204,6 +208,9 @@ private fun WristPulseApp(
                         strings = strings,
                         isChannelReady = gloryChannelReady,
                         keepAliveEnabled = keepAliveEnabled,
+                        autoReconnectEnabled = autoReconnectEnabled,
+                        autoSyncIntervalMinutes = autoSyncIntervalMinutes,
+                        autoSyncTimeDailyEnabled = autoSyncTimeDailyEnabled,
                         remoteBroadcastEnabled = remoteBroadcastEnabled,
                         lastRxHex = lastRxHex,
                         notificationListenerGranted = notificationListenerGranted,
@@ -216,6 +223,9 @@ private fun WristPulseApp(
                         onFindWatchClick = { viewModel.sendFindWatchCommand() },
                         onSyncTimeClick = { viewModel.sendSyncTimeCommand() },
                         onKeepAliveToggle = { viewModel.setKeepAliveEnabled(it) },
+                        onAutoReconnectToggle = { viewModel.setAutoReconnectEnabled(it) },
+                        onAutoSyncIntervalChange = { viewModel.setAutoSyncIntervalMinutes(it) },
+                        onAutoSyncTimeDailyToggle = { viewModel.setAutoSyncTimeDailyEnabled(it) },
                         onRemoteBroadcastToggle = { viewModel.setRemoteBroadcastEnabled(it) },
                         onOpenNotifAccessSettings = onOpenNotifAccessSettings,
                         onSmartNotifToggle = { viewModel.setSmartNotifEnabled(it) },

@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -52,6 +53,9 @@ fun ControlScreen(
     strings: AppStrings,
     isChannelReady: Boolean,
     keepAliveEnabled: Boolean,
+    autoReconnectEnabled: Boolean,
+    autoSyncIntervalMinutes: Int,
+    autoSyncTimeDailyEnabled: Boolean,
     remoteBroadcastEnabled: Boolean,
     lastRxHex: String?,
     notificationListenerGranted: Boolean,
@@ -64,6 +68,9 @@ fun ControlScreen(
     onFindWatchClick: () -> Unit,
     onSyncTimeClick: () -> Unit,
     onKeepAliveToggle: (Boolean) -> Unit,
+    onAutoReconnectToggle: (Boolean) -> Unit,
+    onAutoSyncIntervalChange: (Int) -> Unit,
+    onAutoSyncTimeDailyToggle: (Boolean) -> Unit,
     onRemoteBroadcastToggle: (Boolean) -> Unit,
     onOpenNotifAccessSettings: () -> Unit,
     onSmartNotifToggle: (Boolean) -> Unit,
@@ -140,6 +147,97 @@ fun ControlScreen(
                         Icon(Icons.Default.AccessTime, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.syncTime)
+                    }
+                }
+            }
+        }
+
+        // Daily Automation Card (Phase 5: Auto-Reconnect, Auto-Sync Time A3, Periodic Auto-Sync)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Autorenew, contentDescription = null, tint = CyanSecondary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.dailyAutomationTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = strings.autoReconnectTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = strings.autoReconnectDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = autoReconnectEnabled,
+                        onCheckedChange = onAutoReconnectToggle
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = strings.autoSyncTimeTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = strings.autoSyncTimeDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = autoSyncTimeDailyEnabled,
+                        onCheckedChange = onAutoSyncTimeDailyToggle
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+                Text(
+                    text = strings.autoSyncIntervalLabel,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        0 to strings.autoSyncOff,
+                        30 to strings.autoSync30m,
+                        60 to strings.autoSync1h,
+                        120 to strings.autoSync2h
+                    ).forEach { (minutes, label) ->
+                        FilterChip(
+                            selected = autoSyncIntervalMinutes == minutes,
+                            onClick = { onAutoSyncIntervalChange(minutes) },
+                            label = { Text(label) }
+                        )
                     }
                 }
             }
