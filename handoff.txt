@@ -38,15 +38,15 @@ UUID Penting:
 - Extended Main   : 000056ff-0000-1000-8000-00805f9b34fb (0x56FF) -> 0x34F1 / 0x34F2 (MTU 244)
 - CCCD Descriptor : 00002902-0000-1000-8000-00805f9b34fb (0x2902)
 
-Arahan Disahkan dari Log Rasmi GloryFit (20261224.log, BLE4 = 0x33F1/0x33F2):
-- Bateri      : TX A2 -> RX A2 XX (cth: A2 3C = 60%)
+Arahan Disahkan dari Log Rasmi & Eksport WristPulse (v1.0.16, BLE4 = 0x33F1/0x33F2):
+- Bateri      : TX A2 -> RX A2 XX (cth: A2-3A = 58%)
 - Firmware    : TX A1 -> RX A1 + ASCII (RH281LKQMV008721)
-- Selaras Masa: TX A3 YYYY(BE) MM DD HH mm ss (8 bait, tiada checksum; cth: A307EA0C180E2C2F)
-- Langkah     : TX B2FA -> RX B2 ... hingga B2FD14 (penapis tarikh hari ini ditambah di Fasa 4C.1; sahkan offset penuh bila log BLE dieksport)
-- Nadi 24 Jam : TX F7FA YYYY MM DD HH mm -> RX F7 ... hingga F7FDF3
-- SpO2        : TX 34FA -> RX 34FA ...
-- Tidur       : TX 3101 -> RX 3101 ... hingga 3102
-- Getar/Cari & Notifikasi WhatsApp: Belum dirakam dalam log sesi ini (rangka 08/C2 diasingkan untuk disahkan dalam Fasa 4C.2).
+- Selaras Masa: TX A3 YYYY(BE) MM DD HH mm ss -> RX echo A3 YYYY MM DD HH mm ss (DISAHKAN)
+- Langkah     : TX B2FA -> RX B2 YYYY MM DD HH steps_hi steps_lo ... hingga B2FD14 (DISAHKAN, perlu segerak berjujukan)
+- Nadi 24 Jam : TX F7FA YYYY MM DD HH mm -> RX F7 YYYY MM DD HH [12 BPM] ... hingga F7FDF3 (DISAHKAN)
+- SpO2        : TX 34FA -> RX 34FA YYYY MM DD HH 00 [SpO2...] (DISAHKAN)
+- Tidur       : TX 3101 -> RX 3101 YYYY MM DD ... hingga 3102 (DISAHKAN)
+- Getar/Cari & Notifikasi WhatsApp: Belum dirakam dari HCI Snoop Log GloryFit (rangka 08/C2 diasingkan).
 
 Broadcast Automasi (MacroDroid):
 - RX Jam      : com.muzrc.wristpulse.WATCH_RX_EVENT (Extras: "hex", "mac")
@@ -57,7 +57,7 @@ AMARAN KERAS:
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 4C.1)
+2. STRUKTUR DIREKTORI SEMASA (FASA 4C.2)
 ------------------------------------------------------------
 WristPulse/
 ├── .github/
@@ -132,31 +132,29 @@ WristPulse/
 - FASA 4A: Penghurai & arahan kesihatan (B2FA, F7FA, 34FA, 3101), pangkalan data offline SQLite (HealthDatabaseHelper.kt), DashboardScreen grid 2x2 + butang Segerak Kesihatan, serta naik taraf In-App Updater (muat turun skrin padam + auto-install satu-kali + anti-freeze).
 - FASA 4A.1: Tambah butang Salin Log dan Eksport .txt ke folder Download (MediaStore.Downloads) dalam tab Konsol BLE (BleLabScreen.kt).
 - FASA 4B: WatchNotificationListenerService.kt (tapis WhatsApp ikut kata kunci), pemantau bateri rendah & suhu telefon tinggi dalam BleForegroundService.kt, dispatchSmartAlert(), dan panel penuh Notifikasi Pintar di ControlScreen.kt.
-- FASA 4C.1:
-  * Tambah penapis tarikh hari ini (filterTodayOnly) pada penghurai langkah B2FA dalam GloryFitProtocol.kt & log bingkai hari lepas yang dilangkau dalam BleManager.kt.
-  * Dedahkan aliran sejarah 7 hari (healthHistory) daripada HealthDatabaseHelper (SQLite) ke DashboardScreen.kt.
-  * Tambah kad Sejarah Kesihatan (7 Hari) dengan bar visual langkah harian serta ringkasan Nadi, SpO2, dan Tidur pada DashboardScreen.kt (dwi-bahasa BM/EN).
+- FASA 4C.1: Paparan sejarah kesihatan 7 hari pada DashboardScreen.kt & penapis tarikh langkah B2FA.
+- FASA 4C.2:
+  * Tukar syncHealthData() dalam BleManager.kt kepada Segerak Berjujukan (Sequential Sync State Machine: B2FA -> tunggu B2FD -> F7FA -> tunggu F7FD -> 34FA -> tunggu 34FD/idle -> 3101 -> tunggu 3102) supaya aliran RX berbilang hari tidak terpotong.
+  * Tambah penghurai bertarikh (DatedStepFrame, DatedHeartRateFrame, DatedSpo2Frame, DatedSleepFrame) dalam GloryFitProtocol.kt dan upsertForDate() dalam HealthDatabaseHelper.kt supaya jumlah langkah hari ini tepat dengan jam serta sejarah hari-hari lepas disimpan automatik ke kad 7 Hari.
+  * Naikkan kapasiti log BLE kepada 400 baris untuk memuatkan keseluruhan sesi segerak berbilang hari.
 
 [SEDANG DILAKSANAKAN]
-- Ujian Fasa 4C.1 pada jam AOLON GTR ULTRA dan eksport fail WristPulse_BLE_Log_*.txt untuk pengesahan akhir offset B2FA.
+- Ujian Fasa 4C.2 pada jam AOLON GTR ULTRA untuk mengesahkan jumlah langkah hari ini (B2FA) sepadan dengan jam dan sejarah 7 hari terisi automatik.
 
 [DALAM PERANCANGAN]
-- FASA 4C.2:
-  * Sahkan offset tepat B2FA (serta F7FA/34FA/3101) daripada fail eksport WristPulse_BLE_Log_*.txt jika bacaan langkah masih berbeza daripada paparan jam.
-  * Tangkap & sahkan kod hex rasmi Find Watch/Getar serta notifikasi WhatsApp daripada log GloryFit (20261224.log) untuk menggantikan rangka sementara 08/C2 di GloryFitProtocol.kt.
+- FASA 5: Auto-Reconnect BLE (backoff selamat apabila Keep-Alive aktif), Auto-Sync kesihatan berkala, dan Eksport sejarah kesihatan (.csv) ke folder Download.
+- FASA 4C.3 (Bila HCI Snoop Log sedia): Gantikan rangka 08 (Find Watch) & C2 (WhatsApp) dengan bait hex rasmi daripada btsnoop_hci.log.
 
 ------------------------------------------------------------
-4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 4C.1)
+4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 4C.2)
 ------------------------------------------------------------
 [DITAMBAH]
 - Tiada
 
 [DIUBAH]
+- app/src/main/java/com/muzrc/wristpulse/data/HealthDatabaseHelper.kt
 - app/src/main/java/com/muzrc/wristpulse/ble/GloryFitProtocol.kt
 - app/src/main/java/com/muzrc/wristpulse/ble/BleManager.kt
-- app/src/main/java/com/muzrc/wristpulse/i18n/AppStrings.kt
-- app/src/main/java/com/muzrc/wristpulse/ui/screens/DashboardScreen.kt
-- app/src/main/java/com/muzrc/wristpulse/MainActivity.kt
 - handoff.txt
 
 [DIPADAM]

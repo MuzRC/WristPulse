@@ -34,7 +34,6 @@ class HealthDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Keep data across future minor schema migrations
         onCreate(db)
     }
 
@@ -46,17 +45,37 @@ class HealthDatabaseHelper(context: Context) : SQLiteOpenHelper(
         sleepMinutes: Int? = null,
         firmwareVersion: String? = null
     ): HealthSnapshot {
-        val dateKey = todayDateKey()
-        val existing = getByDate(dateKey)
+        return upsertForDate(
+            dateKey = todayDateKey(),
+            steps = steps,
+            heartRateBpm = heartRateBpm,
+            spo2Percent = spo2Percent,
+            sleepMinutes = sleepMinutes,
+            firmwareVersion = firmwareVersion
+        )
+    }
+
+    @Synchronized
+    fun upsertForDate(
+        dateKey: String,
+        steps: Int? = null,
+        heartRateBpm: Int? = null,
+        spo2Percent: Int? = null,
+        sleepMinutes: Int? = null,
+        firmwareVersion: String? = null
+    ): HealthSnapshot {
+        val safeDateKey = dateKey.trim().ifBlank { todayDateKey() }
+        val existing = getByDate(safeDateKey)
         val now = System.currentTimeMillis()
+        val resolvedFw = firmwareVersion ?: existing?.firmwareVersion ?: getLatestFirmwareVersion()
 
         val merged = HealthSnapshot(
-            dateKey = dateKey,
+            dateKey = safeDateKey,
             steps = steps ?: existing?.steps,
             heartRateBpm = heartRateBpm ?: existing?.heartRateBpm,
             spo2Percent = spo2Percent ?: existing?.spo2Percent,
             sleepMinutes = sleepMinutes ?: existing?.sleepMinutes,
-            firmwareVersion = firmwareVersion ?: existing?.firmwareVersion,
+            firmwareVersion = resolvedFw,
             updatedAtMs = now
         )
 
@@ -105,11 +124,28 @@ class HealthDatabaseHelper(context: Context) : SQLiteOpenHelper(
             null,
             null,
             null,
-            "$COL_UPDATED_AT DESC",
+            "$COL_DATE_KEY DESC, $COL_UPDATED_AT DESC",
             "1"
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
             return readRow(cursor)
+        }
+    }
+
+    @Synchronized
+    fun getLatestFirmwareVersion(): String? {
+        readableDatabase.query(
+            TABLE_SNAPSHOTS,
+            arrayOf(COL_FIRMWARE),
+            "$COL_FIRMWARE IS NOT NULL AND $COL_FIRMWARE != ''",
+            null,
+            null,
+            null,
+            "$COL_UPDATED_AT DESC",
+            "1"
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            return cursor.getString(0)?.takeIf { it.isNotBlank() }
         }
     }
 
@@ -155,7 +191,7 @@ class HealthDatabaseHelper(context: Context) : SQLiteOpenHelper(
         )
     }
 
-    private fun todayDateKey(): String =
+    fun todayDateKey(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     companion object {

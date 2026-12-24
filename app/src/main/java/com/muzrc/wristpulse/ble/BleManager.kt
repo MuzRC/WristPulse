@@ -46,6 +46,14 @@ class BleManager(
     private val prefs: AppPreferences
 ) {
 
+    private enum class HealthSyncStage {
+        IDLE,
+        STEPS,
+        HEART_RATE,
+        SPO2,
+        SLEEP
+    }
+
     private val bluetoothManager =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter?
@@ -57,20 +65,20 @@ class BleManager(
     private var bluetoothGatt: BluetoothGatt? = null
     private var rssiJob: Job? = null
     private var scanTimeoutJob: Job? = null
-    private var healthSyncTimeoutJob: Job? = null
+    private var stageWatchdogJob: Job? = null
     private var currentConnectedMac: String? = null
 
     private val operationQueue = ArrayDeque<() -> Unit>()
     private var isOperationInProgress = false
     private val queueLock = Any()
 
-    // Multi-frame accumulators for active health sync
-    private var stepFrameSum = 0
-    private var hasStepFrames = false
-    private var sleepFrameSum = 0
-    private var hasSleepFrames = false
-    private var latestHrInSync: Int? = null
-    private var latestSpo2InSync: Int? = null
+    // Sequential multi-day sync state & accumulators
+    private val syncLock = Any()
+    private var syncStage = HealthSyncStage.IDLE
+    private val stepsByDateHour = mutableMapOf<String, MutableMap<Int, Int>>()
+    private val hrByDate = mutableMapOf<String, Int>()
+    private val spo2ByDate = mutableMapOf<String, Int>()
+    private val sleepByDate = mutableMapOf<String, Int>()
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -202,6 +210,11 @@ class BleManager(
         gatt.readRemoteRssi()
     }
 
+    /**
+     * Phase 4C.2: Sequential health sync.
+     * Sends B2FA -> waits for B2FD -> F7FA -> waits for F7FD -> 34FA -> waits for idle/34FD -> 3101 -> waits for 3102.
+     * Prevents watch RX stream truncation when multi-day history is present.
+     */
     fun syncHealthData() {
         if (_connectionState.value != ConnectionState.CONNECTED || !_gloryChannelReady.value) {
             appendLog("SYNC", "Watch channel 0x55FF not ready for health sync.", isError = true)
@@ -209,36 +222,205 @@ class BleManager(
         }
         if (_isSyncingHealth.value) return
 
+        synchronized(syncLock) {
+            stepsByDateHour.clear()
+            hrByDate.clear()
+            spo2ByDate.clear()
+            sleepByDate.clear()
+            syncStage = HealthSyncStage.IDLE
+        }
         _isSyncingHealth.value = true
-        stepFrameSum = 0
-        hasStepFrames = false
-        sleepFrameSum = 0
-        hasSleepFrames = false
-        latestHrInSync = null
-        latestSpo2InSync = null
-
-        appendLog("SYNC", "Starting health sync (FW, BAT, B2FA, F7FA, 34FA, 3101)...")
+        appendLog("SYNC", "Starting sequential health sync (B2FA -> F7FA -> 34FA -> 3101)...")
 
         if (_healthSnapshot.value.firmwareVersion.isNullOrBlank()) {
             writeGloryFitCommand(GloryFitProtocol.buildGetFirmwarePacket(), "TX FW")
         }
         writeGloryFitCommand(GloryFitProtocol.buildGetBatteryPacket(), "TX BAT")
-        writeGloryFitCommand(GloryFitProtocol.buildSyncStepsPacket(), "TX STEP")
-        writeGloryFitCommand(GloryFitProtocol.buildSyncHeartRate24hPacket(), "TX HR")
-        writeGloryFitCommand(GloryFitProtocol.buildSyncSpo2Packet(), "TX SPO2")
-        writeGloryFitCommand(GloryFitProtocol.buildSyncSleepPacket(), "TX SLEEP")
 
-        healthSyncTimeoutJob?.cancel()
-        healthSyncTimeoutJob = scope.launch {
-            delay(7_000L)
-            finalizeHealthSync("Sync window completed.")
+        scope.launch {
+            delay(350L)
+            if (_isSyncingHealth.value && _connectionState.value == ConnectionState.CONNECTED) {
+                enterSyncStage(HealthSyncStage.STEPS)
+            }
         }
     }
 
-    /**
-     * Phase 4B: Dispatches a smart notification or phone alert to logs, MacroDroid broadcast,
-     * and the connected watch channel (0x33F1).
-     */
+    private fun enterSyncStage(stage: HealthSyncStage) {
+        if (!_isSyncingHealth.value || _connectionState.value != ConnectionState.CONNECTED) return
+        synchronized(syncLock) {
+            syncStage = stage
+        }
+        when (stage) {
+            HealthSyncStage.STEPS -> {
+                writeGloryFitCommand(GloryFitProtocol.buildSyncStepsPacket(), "TX STEP")
+                armStageWatchdog(stage, 2_500L)
+            }
+
+            HealthSyncStage.HEART_RATE -> {
+                writeGloryFitCommand(GloryFitProtocol.buildSyncHeartRate24hPacket(), "TX HR")
+                armStageWatchdog(stage, 2_500L)
+            }
+
+            HealthSyncStage.SPO2 -> {
+                writeGloryFitCommand(GloryFitProtocol.buildSyncSpo2Packet(), "TX SPO2")
+                armStageWatchdog(stage, 2_200L)
+            }
+
+            HealthSyncStage.SLEEP -> {
+                writeGloryFitCommand(GloryFitProtocol.buildSyncSleepPacket(), "TX SLEEP")
+                armStageWatchdog(stage, 2_500L)
+            }
+
+            HealthSyncStage.IDLE -> Unit
+        }
+    }
+
+    private fun armStageWatchdog(expectedStage: HealthSyncStage, timeoutMs: Long) {
+        stageWatchdogJob?.cancel()
+        stageWatchdogJob = scope.launch {
+            delay(timeoutMs)
+            val currentStage = synchronized(syncLock) { syncStage }
+            if (!_isSyncingHealth.value || currentStage != expectedStage) return@launch
+            onStageComplete(expectedStage, timedOut = true)
+        }
+    }
+
+    private fun onStageComplete(completedStage: HealthSyncStage, timedOut: Boolean) {
+        val shouldProceed = synchronized(syncLock) {
+            if (syncStage != completedStage) return
+            stageWatchdogJob?.cancel()
+            stageWatchdogJob = null
+            true
+        }
+        if (!shouldProceed) return
+
+        when (completedStage) {
+            HealthSyncStage.STEPS -> {
+                flushStepsToDb()
+                if (timedOut) appendLog("STEP", "Steps stage idle timeout; moving to HR.")
+                enterSyncStage(HealthSyncStage.HEART_RATE)
+            }
+
+            HealthSyncStage.HEART_RATE -> {
+                flushHeartRateToDb()
+                if (timedOut) appendLog("HR", "HR stage idle timeout; moving to SpO2.")
+                enterSyncStage(HealthSyncStage.SPO2)
+            }
+
+            HealthSyncStage.SPO2 -> {
+                flushSpo2ToDb()
+                if (timedOut) appendLog("SPO2", "SpO2 stage completed; moving to Sleep.")
+                enterSyncStage(HealthSyncStage.SLEEP)
+            }
+
+            HealthSyncStage.SLEEP -> {
+                flushSleepToDb()
+                finalizeHealthSync(
+                    if (timedOut) "Sequential health sync completed (sleep timeout)."
+                    else "Sequential health sync completed."
+                )
+            }
+
+            HealthSyncStage.IDLE -> Unit
+        }
+    }
+
+    private fun flushStepsToDb() {
+        val snapshotMap: Map<String, Int> = synchronized(syncLock) {
+            stepsByDateHour.mapValues { (_, hourMap) -> hourMap.values.sum() }
+        }
+        if (snapshotMap.isEmpty()) return
+
+        val todayKey = healthDb.todayDateKey()
+        snapshotMap.toSortedMap().forEach { (dateKey, totalSteps) ->
+            appendLog("STEP", "$dateKey total: $totalSteps steps")
+        }
+        val todaySteps = snapshotMap[todayKey]
+        if (todaySteps != null) {
+            appendLog("STEP", "Today ($todayKey) verified total: $todaySteps steps")
+        }
+
+        scope.launch {
+            try {
+                snapshotMap.toSortedMap().forEach { (dateKey, totalSteps) ->
+                    healthDb.upsertForDate(dateKey = dateKey, steps = totalSteps)
+                }
+                refreshHealthFlows()
+            } catch (e: Exception) {
+                appendLog("DB", "Steps SQLite save error: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    private fun flushHeartRateToDb() {
+        val snapshotMap: Map<String, Int> = synchronized(syncLock) { hrByDate.toMap() }
+        if (snapshotMap.isEmpty()) return
+
+        scope.launch {
+            try {
+                snapshotMap.toSortedMap().forEach { (dateKey, bpm) ->
+                    healthDb.upsertForDate(dateKey = dateKey, heartRateBpm = bpm)
+                }
+                refreshHealthFlows()
+            } catch (e: Exception) {
+                appendLog("DB", "HR SQLite save error: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    private fun flushSpo2ToDb() {
+        val snapshotMap: Map<String, Int> = synchronized(syncLock) { spo2ByDate.toMap() }
+        if (snapshotMap.isEmpty()) return
+
+        scope.launch {
+            try {
+                snapshotMap.toSortedMap().forEach { (dateKey, spo2) ->
+                    healthDb.upsertForDate(dateKey = dateKey, spo2Percent = spo2)
+                }
+                refreshHealthFlows()
+            } catch (e: Exception) {
+                appendLog("DB", "SpO2 SQLite save error: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    private fun flushSleepToDb() {
+        val snapshotMap: Map<String, Int> = synchronized(syncLock) { sleepByDate.toMap() }
+        if (snapshotMap.isEmpty()) return
+
+        scope.launch {
+            try {
+                snapshotMap.toSortedMap().forEach { (dateKey, mins) ->
+                    healthDb.upsertForDate(dateKey = dateKey, sleepMinutes = mins)
+                }
+                refreshHealthFlows()
+            } catch (e: Exception) {
+                appendLog("DB", "Sleep SQLite save error: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    private fun refreshHealthFlows() {
+        val todayKey = healthDb.todayDateKey()
+        val latest = healthDb.getByDate(todayKey) ?: healthDb.getLatestSnapshot() ?: HealthSnapshot()
+        _healthSnapshot.value = latest
+        _healthHistory.value = healthDb.getRecentHistory(7)
+    }
+
+    private fun finalizeHealthSync(reason: String) {
+        synchronized(syncLock) {
+            syncStage = HealthSyncStage.IDLE
+        }
+        stageWatchdogJob?.cancel()
+        stageWatchdogJob = null
+        if (!_isSyncingHealth.value) return
+        _isSyncingHealth.value = false
+        appendLog("SYNC", reason)
+        scope.launch {
+            refreshHealthFlows()
+        }
+    }
+
     fun dispatchSmartAlert(source: String, title: String, body: String) {
         val cleanTitle = title.trim().ifBlank { source }
         val cleanBody = body.trim()
@@ -267,45 +449,13 @@ class BleManager(
         }
     }
 
-    private fun finalizeHealthSync(reason: String) {
-        if (!_isSyncingHealth.value) return
-        healthSyncTimeoutJob?.cancel()
-        healthSyncTimeoutJob = null
-        _isSyncingHealth.value = false
-
-        val stepsToSave = if (hasStepFrames) stepFrameSum else null
-        val sleepToSave = if (hasSleepFrames) sleepFrameSum else null
-        if (stepsToSave != null || latestHrInSync != null || latestSpo2InSync != null || sleepToSave != null) {
-            persistHealthUpdate(
-                steps = stepsToSave,
-                heartRateBpm = latestHrInSync,
-                spo2Percent = latestSpo2InSync,
-                sleepMinutes = sleepToSave
-            )
-        }
-        appendLog("SYNC", reason)
-    }
-
-    private fun persistHealthUpdate(
-        steps: Int? = null,
-        heartRateBpm: Int? = null,
-        spo2Percent: Int? = null,
-        sleepMinutes: Int? = null,
-        firmwareVersion: String? = null
-    ) {
+    private fun persistFirmwareUpdate(firmwareVersion: String) {
         scope.launch {
             try {
-                val updated = healthDb.upsertToday(
-                    steps = steps,
-                    heartRateBpm = heartRateBpm,
-                    spo2Percent = spo2Percent,
-                    sleepMinutes = sleepMinutes,
-                    firmwareVersion = firmwareVersion
-                )
-                _healthSnapshot.value = updated
-                _healthHistory.value = healthDb.getRecentHistory(7)
+                healthDb.upsertToday(firmwareVersion = firmwareVersion)
+                refreshHealthFlows()
             } catch (e: Exception) {
-                appendLog("DB", "SQLite save error: ${e.message}", isError = true)
+                appendLog("DB", "Firmware SQLite save error: ${e.message}", isError = true)
             }
         }
     }
@@ -408,7 +558,7 @@ class BleManager(
     fun release() {
         stopScan()
         stopRssiPolling()
-        healthSyncTimeoutJob?.cancel()
+        stageWatchdogJob?.cancel()
         closeGattInternal()
     }
 
@@ -581,7 +731,11 @@ class BleManager(
 
     private fun handleDisconnectedState() {
         stopRssiPolling()
-        healthSyncTimeoutJob?.cancel()
+        synchronized(syncLock) {
+            syncStage = HealthSyncStage.IDLE
+        }
+        stageWatchdogJob?.cancel()
+        stageWatchdogJob = null
         _isSyncingHealth.value = false
         clearQueue()
         _connectionState.value = ConnectionState.DISCONNECTED
@@ -640,83 +794,92 @@ class BleManager(
     }
 
     private fun handleGloryFitRxPacket(value: ByteArray) {
+        // 1. Battery (A2)
         GloryFitProtocol.parseBatteryResponse(value)?.let { level ->
             _batteryLevel.value = level
             appendLog("BAT", "Battery (GloryFit A2): $level%")
             return
         }
 
+        // 2. Firmware (A1)
         GloryFitProtocol.parseFirmwareResponse(value)?.let { fw ->
             appendLog("FW", "Firmware: $fw")
-            persistHealthUpdate(firmwareVersion = fw)
+            persistFirmwareUpdate(fw)
             return
         }
 
+        // 3. Steps (B2 ... B2-FD-14)
         if (value[0] == GloryFitProtocol.CMD_STEPS) {
             if (GloryFitProtocol.isStepsEndPacket(value)) {
-                if (hasStepFrames) {
-                    appendLog("STEP", "Steps sync finished (today): $stepFrameSum")
-                    persistHealthUpdate(steps = stepFrameSum)
-                } else {
-                    appendLog("STEP", "Steps end marker received (0 today frames).")
-                }
+                appendLog("STEP", "Steps end marker received (B2-FD).")
+                onStageComplete(HealthSyncStage.STEPS, timedOut = false)
             } else {
-                val parsed = GloryFitProtocol.parseStepsFrame(value, filterTodayOnly = true)
-                if (parsed != null) {
-                    stepFrameSum += parsed
-                    hasStepFrames = true
-                    appendLog("STEP", "Today frame +$parsed (total: $stepFrameSum)")
-                } else {
-                    val frameDate = GloryFitProtocol.extractStepsFrameDateKey(value)
-                    if (frameDate != null) {
-                        appendLog("STEP", "Skipped past-day frame ($frameDate)")
+                GloryFitProtocol.parseDatedStepsFrame(value)?.let { frame ->
+                    synchronized(syncLock) {
+                        val dayMap = stepsByDateHour.getOrPut(frame.dateKey) { mutableMapOf() }
+                        dayMap[frame.hour] = frame.steps
+                    }
+                    if (_isSyncingHealth.value && synchronized(syncLock) { syncStage == HealthSyncStage.STEPS }) {
+                        armStageWatchdog(HealthSyncStage.STEPS, 1_800L)
                     }
                 }
             }
             return
         }
 
+        // 4. Heart Rate 24h (F7 ... F7-FD-F3)
         if (value[0] == GloryFitProtocol.CMD_HEART_RATE_24H) {
             if (GloryFitProtocol.isHeartRateEndPacket(value)) {
-                latestHrInSync?.let { hr ->
-                    appendLog("HR", "Heart rate sync finished: $hr BPM")
-                    persistHealthUpdate(heartRateBpm = hr)
-                } ?: appendLog("HR", "Heart rate end marker received.")
+                appendLog("HR", "Heart rate end marker received (F7-FD).")
+                onStageComplete(HealthSyncStage.HEART_RATE, timedOut = false)
             } else {
-                val samples = GloryFitProtocol.parseHeartRateSamples(value)
-                if (samples.isNotEmpty()) {
-                    val lastBpm = samples.last()
-                    latestHrInSync = lastBpm
-                    appendLog("HR", "Samples (${samples.size}), latest: $lastBpm BPM")
-                    persistHealthUpdate(heartRateBpm = lastBpm)
+                GloryFitProtocol.parseDatedHeartRateFrame(value)?.let { frame ->
+                    if (frame.samples.isNotEmpty()) {
+                        val lastBpm = frame.samples.last()
+                        synchronized(syncLock) {
+                            hrByDate[frame.dateKey] = lastBpm
+                        }
+                    }
+                    if (_isSyncingHealth.value && synchronized(syncLock) { syncStage == HealthSyncStage.HEART_RATE }) {
+                        armStageWatchdog(HealthSyncStage.HEART_RATE, 1_800L)
+                    }
                 }
             }
             return
         }
 
+        // 5. SpO2 (34-FA ... [34-FD])
         if (value[0] == GloryFitProtocol.CMD_SPO2) {
-            GloryFitProtocol.parseSpo2Response(value)?.let { spo2 ->
-                latestSpo2InSync = spo2
-                appendLog("SPO2", "SpO2: $spo2%")
-                persistHealthUpdate(spo2Percent = spo2)
+            if (GloryFitProtocol.isSpo2EndPacket(value)) {
+                appendLog("SPO2", "SpO2 end marker received (34-FD).")
+                onStageComplete(HealthSyncStage.SPO2, timedOut = false)
+            } else {
+                GloryFitProtocol.parseDatedSpo2Frame(value)?.let { frame ->
+                    synchronized(syncLock) {
+                        spo2ByDate[frame.dateKey] = frame.spo2
+                    }
+                    appendLog("SPO2", "${frame.dateKey}: ${frame.spo2}%")
+                }
+                if (_isSyncingHealth.value && synchronized(syncLock) { syncStage == HealthSyncStage.SPO2 }) {
+                    armStageWatchdog(HealthSyncStage.SPO2, 1_600L)
+                }
             }
             return
         }
 
+        // 6. Sleep (31-01 ... 31-02)
         if (value[0] == GloryFitProtocol.CMD_SLEEP) {
             if (GloryFitProtocol.isSleepEndPacket(value)) {
-                if (hasSleepFrames) {
-                    appendLog("SLEEP", "Sleep sync finished: $sleepFrameSum min")
-                    persistHealthUpdate(sleepMinutes = sleepFrameSum)
-                } else {
-                    appendLog("SLEEP", "Sleep end marker received (31-02).")
-                }
-                finalizeHealthSync("All health packets synchronized.")
+                appendLog("SLEEP", "Sleep end marker received (31-02).")
+                onStageComplete(HealthSyncStage.SLEEP, timedOut = false)
             } else {
-                GloryFitProtocol.parseSleepFrameMinutes(value)?.let { mins ->
-                    sleepFrameSum += mins
-                    hasSleepFrames = true
-                    appendLog("SLEEP", "Frame +$mins min (total: $sleepFrameSum min)")
+                GloryFitProtocol.parseDatedSleepFrame(value)?.let { frame ->
+                    synchronized(syncLock) {
+                        sleepByDate[frame.dateKey] = (sleepByDate[frame.dateKey] ?: 0) + frame.minutes
+                    }
+                }
+                if (_isSyncingHealth.value && synchronized(syncLock) { syncStage == HealthSyncStage.SLEEP }) {
+                    armStageWatchdog(HealthSyncStage.SLEEP, 1_800L)
                 }
             }
         }
@@ -823,7 +986,7 @@ class BleManager(
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         val entry = BleLogEntry(timestamp = time, tag = tag, message = message, isError = isError)
         _logs.update { current ->
-            (listOf(entry) + current).take(150)
+            (listOf(entry) + current).take(400)
         }
     }
 }

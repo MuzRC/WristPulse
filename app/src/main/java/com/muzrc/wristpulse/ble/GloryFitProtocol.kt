@@ -1,6 +1,28 @@
 package com.muzrc.wristpulse.ble
 
 import java.util.Calendar
+import java.util.Locale
+
+data class DatedStepFrame(
+    val dateKey: String,
+    val hour: Int,
+    val steps: Int
+)
+
+data class DatedHeartRateFrame(
+    val dateKey: String,
+    val samples: List<Int>
+)
+
+data class DatedSpo2Frame(
+    val dateKey: String,
+    val spo2: Int
+)
+
+data class DatedSleepFrame(
+    val dateKey: String,
+    val minutes: Int
+)
 
 object GloryFitProtocol {
 
@@ -22,16 +44,12 @@ object GloryFitProtocol {
     const val CMD_SPO2: Byte = 0x34.toByte()
     const val CMD_SLEEP: Byte = 0x31.toByte()
 
-    // Isolated notification push opcode (to be verified against GloryFit log in Phase 4C.2)
+    // Isolated notification push opcode (to be verified against GloryFit HCI log)
     const val CMD_PUSH_ALERT_PLACEHOLDER: Byte = 0xC2.toByte()
 
     private const val SUB_REQUEST_FA: Byte = 0xFA.toByte()
     private const val SUB_END_FD: Byte = 0xFD.toByte()
 
-    /**
-     * Parses a user-entered hex string (accepts spaces, dashes, colons, or 0x prefixes).
-     * Returns null if invalid or empty.
-     */
     fun parseHexString(input: String): ByteArray? {
         val cleaned = input
             .replace("0x", "", ignoreCase = true)
@@ -48,22 +66,10 @@ object GloryFitProtocol {
     fun toHexString(bytes: ByteArray): String =
         bytes.joinToString("-") { "%02X".format(it) }
 
-    /**
-     * Confirmed Battery Level request on 0x33F1 (1 byte: A2).
-     * Watch responds on 0x33F2 with 2 bytes: A2 <percent> (e.g. A2-3C = 60%).
-     */
     fun buildGetBatteryPacket(): ByteArray = byteArrayOf(CMD_GET_BATTERY)
 
-    /**
-     * Confirmed Firmware Version request on 0x33F1 (1 byte: A1).
-     * Watch responds on 0x33F2 with A1 followed by ASCII version string.
-     */
     fun buildGetFirmwarePacket(): ByteArray = byteArrayOf(CMD_GET_FIRMWARE)
 
-    /**
-     * Confirmed Sync Time command on 0x33F1 (8 bytes, no checksum).
-     * Format: A3 YY(hi) YY(lo) MM DD HH mm ss (e.g. A3-07-EA-0C-18-0E-2C-2F).
-     */
     fun buildSyncTimePacket(calendar: Calendar = Calendar.getInstance()): ByteArray {
         val year = calendar.get(Calendar.YEAR)
         val month = calendar.get(Calendar.MONTH) + 1
@@ -84,16 +90,8 @@ object GloryFitProtocol {
         )
     }
 
-    /**
-     * Confirmed Steps Sync request on 0x33F1: B2-FA.
-     * Watch streams B2 ... frames ending with B2-FD-14.
-     */
     fun buildSyncStepsPacket(): ByteArray = byteArrayOf(CMD_STEPS, SUB_REQUEST_FA)
 
-    /**
-     * Confirmed 24h Heart Rate Sync request on 0x33F1: F7-FA YY(hi) YY(lo) MM DD HH mm.
-     * Watch streams F7 ... frames ending with F7-FD-F3.
-     */
     fun buildSyncHeartRate24hPacket(calendar: Calendar = Calendar.getInstance()): ByteArray {
         val year = calendar.get(Calendar.YEAR)
         val month = calendar.get(Calendar.MONTH) + 1
@@ -113,21 +111,10 @@ object GloryFitProtocol {
         )
     }
 
-    /**
-     * Confirmed SpO2 Sync request on 0x33F1: 34-FA.
-     * Watch responds with 34-FA ... frames.
-     */
     fun buildSyncSpo2Packet(): ByteArray = byteArrayOf(CMD_SPO2, SUB_REQUEST_FA)
 
-    /**
-     * Confirmed Sleep Sync request on 0x33F1: 31-01.
-     * Watch streams 31-01 ... frames ending with 31-02.
-     */
     fun buildSyncSleepPacket(): ByteArray = byteArrayOf(CMD_SLEEP, 0x01.toByte())
 
-    /**
-     * Unverified Find Watch / Vibrate placeholder frame (kept until captured from GloryFit log).
-     */
     fun buildFindWatchPacket(): ByteArray {
         val packet = ByteArray(20)
         packet[0] = 0x08.toByte()
@@ -137,10 +124,6 @@ object GloryFitProtocol {
         return packet
     }
 
-    /**
-     * Isolated Smart Alert frame builder for 0x33F1 (max 20 bytes for default BLE MTU).
-     * Ready to be replaced with exact RH281LKQMV008721 WhatsApp/push bytes in Phase 4C.2.
-     */
     fun buildSmartAlertPacket(sourceTag: String, title: String, body: String): ByteArray {
         val appType: Byte = when (sourceTag.lowercase()) {
             "whatsapp" -> 0x09.toByte()
@@ -162,18 +145,12 @@ object GloryFitProtocol {
         return packet
     }
 
-    /**
-     * Parses watch battery response from 0x33F2: A2 <percent 0..100>.
-     */
     fun parseBatteryResponse(bytes: ByteArray): Int? {
         if (bytes.size < 2 || bytes[0] != CMD_GET_BATTERY) return null
         val level = bytes[1].toInt() and 0xFF
         return if (level in 0..100) level else null
     }
 
-    /**
-     * Parses firmware version response from 0x33F2: A1 <ASCII version>.
-     */
     fun parseFirmwareResponse(bytes: ByteArray): String? {
         if (bytes.size < 2 || bytes[0] != CMD_GET_FIRMWARE) return null
         return bytes.copyOfRange(1, bytes.size)
@@ -185,101 +162,110 @@ object GloryFitProtocol {
     fun isStepsEndPacket(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == CMD_STEPS && bytes[1] == SUB_END_FD
 
-    /**
-     * Extracts date (YYYY-MM-DD) from a date-stamped B2 step frame if present.
-     */
     fun extractStepsFrameDateKey(bytes: ByteArray): String? {
         if (bytes.size < 5 || bytes[0] != CMD_STEPS) return null
-        val year = ((bytes[1].toInt() and 0xFF) shl 8) or (bytes[2].toInt() and 0xFF)
-        val month = bytes[3].toInt() and 0xFF
-        val day = bytes[4].toInt() and 0xFF
-        if (year in 2020..2099 && month in 1..12 && day in 1..31) {
-            return "%04d-%02d-%02d".format(year, month, day)
-        }
-        return null
+        return parseDateKeyAt(bytes, 1)
     }
 
     /**
-     * Parses a UTE/GloryFit B2 step data frame.
-     * When [filterTodayOnly] is true and the frame carries a date header (YYYY MM DD),
-     * frames from previous days are ignored so multi-day history is not added into today's total.
+     * Confirmed RH281LKQMV008721 B2 hourly frame:
+     * B2 [YY YY MM DD] [HH] [steps_hi steps_lo] ...
+     * e.g. B2-07-EA-0C-13-06-01-07-... -> 2026-12-19, hour 06, 263 steps.
      */
+    fun parseDatedStepsFrame(bytes: ByteArray): DatedStepFrame? {
+        if (bytes.size < 8 || bytes[0] != CMD_STEPS) return null
+        if (bytes[1] == SUB_END_FD || bytes[1] == SUB_REQUEST_FA) return null
+        val dateKey = parseDateKeyAt(bytes, 1) ?: return null
+        val hour = bytes[5].toInt() and 0xFF
+        val steps = ((bytes[6].toInt() and 0xFF) shl 8) or (bytes[7].toInt() and 0xFF)
+        if (hour !in 0..23 || steps !in 0..100_000) return null
+        return DatedStepFrame(dateKey = dateKey, hour = hour, steps = steps)
+    }
+
     fun parseStepsFrame(
         bytes: ByteArray,
         filterTodayOnly: Boolean = true,
         today: Calendar = Calendar.getInstance()
     ): Int? {
-        if (bytes.size < 4 || bytes[0] != CMD_STEPS) return null
-        if (bytes[1] == SUB_END_FD || bytes[1] == SUB_REQUEST_FA) return null
-
-        val possibleYear = ((bytes[1].toInt() and 0xFF) shl 8) or (bytes[2].toInt() and 0xFF)
-        if (possibleYear in 2020..2099 && bytes.size >= 8) {
-            val month = bytes[3].toInt() and 0xFF
-            val day = bytes[4].toInt() and 0xFF
+        val dated = parseDatedStepsFrame(bytes)
+        if (dated != null) {
             if (filterTodayOnly) {
-                val curYear = today.get(Calendar.YEAR)
-                val curMonth = today.get(Calendar.MONTH) + 1
-                val curDay = today.get(Calendar.DAY_OF_MONTH)
-                if (possibleYear != curYear || month != curMonth || day != curDay) {
-                    return null
-                }
+                val todayKey = String.format(
+                    Locale.US,
+                    "%04d-%02d-%02d",
+                    today.get(Calendar.YEAR),
+                    today.get(Calendar.MONTH) + 1,
+                    today.get(Calendar.DAY_OF_MONTH)
+                )
+                if (dated.dateKey != todayKey) return null
             }
-            val steps16 = ((bytes[6].toInt() and 0xFF) shl 8) or (bytes[7].toInt() and 0xFF)
-            if (steps16 in 0..100_000) return steps16
+            return dated.steps
         }
-
-        if (bytes.size >= 5) {
-            val steps24 = ((bytes[2].toInt() and 0xFF) shl 16) or
-                ((bytes[3].toInt() and 0xFF) shl 8) or
-                (bytes[4].toInt() and 0xFF)
-            if (steps24 in 0..200_000) return steps24
-        }
-
-        val steps16 = ((bytes[2].toInt() and 0xFF) shl 8) or (bytes[3].toInt() and 0xFF)
-        return steps16.takeIf { it in 0..100_000 }
+        return null
     }
 
     fun isHeartRateEndPacket(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == CMD_HEART_RATE_24H && bytes[1] == SUB_END_FD
 
-    fun parseHeartRateSamples(bytes: ByteArray): List<Int> {
-        if (bytes.size < 3 || bytes[0] != CMD_HEART_RATE_24H) return emptyList()
-        if (bytes[1] == SUB_END_FD || bytes[1] == SUB_REQUEST_FA) return emptyList()
-
-        val startIdx = if (bytes.size >= 7) {
-            val possibleYear = ((bytes[1].toInt() and 0xFF) shl 8) or (bytes[2].toInt() and 0xFF)
-            if (possibleYear in 2020..2099) 6 else 2
-        } else {
-            2
-        }
-
+    /**
+     * Confirmed RH281LKQMV008721 F7 24h HR frame:
+     * F7 [YY YY MM DD] [HH] [12 BPM bytes, FF = empty]
+     */
+    fun parseDatedHeartRateFrame(bytes: ByteArray): DatedHeartRateFrame? {
+        if (bytes.size < 7 || bytes[0] != CMD_HEART_RATE_24H) return null
+        if (bytes[1] == SUB_END_FD || bytes[1] == SUB_REQUEST_FA) return null
+        val dateKey = parseDateKeyAt(bytes, 1) ?: return null
         val samples = mutableListOf<Int>()
-        for (i in startIdx until bytes.size) {
+        for (i in 6 until bytes.size) {
             val bpm = bytes[i].toInt() and 0xFF
             if (bpm in 35..220) {
                 samples.add(bpm)
             }
         }
+        return DatedHeartRateFrame(dateKey = dateKey, samples = samples)
+    }
+
+    fun parseHeartRateSamples(bytes: ByteArray): List<Int> {
+        parseDatedHeartRateFrame(bytes)?.let { return it.samples }
+        if (bytes.size < 3 || bytes[0] != CMD_HEART_RATE_24H) return emptyList()
+        if (bytes[1] == SUB_END_FD || bytes[1] == SUB_REQUEST_FA) return emptyList()
+        val samples = mutableListOf<Int>()
+        for (i in 2 until bytes.size) {
+            val bpm = bytes[i].toInt() and 0xFF
+            if (bpm in 35..220) samples.add(bpm)
+        }
         return samples
     }
 
+    fun isSpo2EndPacket(bytes: ByteArray): Boolean =
+        bytes.size >= 2 && bytes[0] == CMD_SPO2 && bytes[1] == SUB_END_FD
+
+    /**
+     * Confirmed RH281LKQMV008721 34-FA SpO2 frame:
+     * 34 FA [YY YY MM DD] [HH] [00] [SpO2 bytes, FF = empty]
+     */
+    fun parseDatedSpo2Frame(bytes: ByteArray): DatedSpo2Frame? {
+        if (bytes.size < 9 || bytes[0] != CMD_SPO2) return null
+        if (bytes[1] == SUB_END_FD) return null
+        val dateKey = parseDateKeyAt(bytes, 2) ?: return null
+        var latestValid: Int? = null
+        for (i in 8 until bytes.size) {
+            val v = bytes[i].toInt() and 0xFF
+            if (v in 70..100) {
+                latestValid = v
+            }
+        }
+        return latestValid?.let { DatedSpo2Frame(dateKey = dateKey, spo2 = it) }
+    }
+
     fun parseSpo2Response(bytes: ByteArray): Int? {
+        parseDatedSpo2Frame(bytes)?.let { return it.spo2 }
         if (bytes.size < 3 || bytes[0] != CMD_SPO2) return null
         if (bytes[1] == SUB_END_FD) return null
-
-        val startIdx = if (bytes.size >= 8) {
-            val yearAt2 = ((bytes[2].toInt() and 0xFF) shl 8) or (bytes[3].toInt() and 0xFF)
-            if (yearAt2 in 2020..2099) 7 else 2
-        } else {
-            2
-        }
-
         var latestValid: Int? = null
-        for (i in startIdx until bytes.size) {
+        for (i in 2 until bytes.size) {
             val value = bytes[i].toInt() and 0xFF
-            if (value in 70..100) {
-                latestValid = value
-            }
+            if (value in 70..100) latestValid = value
         }
         return latestValid
     }
@@ -287,20 +273,27 @@ object GloryFitProtocol {
     fun isSleepEndPacket(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == CMD_SLEEP && bytes[1] == 0x02.toByte()
 
-    fun parseSleepFrameMinutes(bytes: ByteArray): Int? {
-        if (bytes.size < 4 || bytes[0] != CMD_SLEEP) return null
+    fun parseDatedSleepFrame(bytes: ByteArray): DatedSleepFrame? {
+        if (bytes.size < 8 || bytes[0] != CMD_SLEEP) return null
         if (bytes[1] == 0x02.toByte()) return null
+        val dateKey = parseDateKeyAt(bytes, 2) ?: return null
+        val mins16 = ((bytes[6].toInt() and 0xFF) shl 8) or (bytes[7].toInt() and 0xFF)
+        if (mins16 !in 1..960) return null
+        return DatedSleepFrame(dateKey = dateKey, minutes = mins16)
+    }
 
-        if (bytes.size >= 8) {
-            val possibleYear = ((bytes[2].toInt() and 0xFF) shl 8) or (bytes[3].toInt() and 0xFF)
-            if (possibleYear in 2020..2099) {
-                val mins16 = ((bytes[6].toInt() and 0xFF) shl 8) or (bytes[7].toInt() and 0xFF)
-                if (mins16 in 1..960) return mins16
-            }
+    fun parseSleepFrameMinutes(bytes: ByteArray): Int? =
+        parseDatedSleepFrame(bytes)?.minutes
+
+    private fun parseDateKeyAt(bytes: ByteArray, offset: Int): String? {
+        if (bytes.size < offset + 4) return null
+        val year = ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)
+        val month = bytes[offset + 2].toInt() and 0xFF
+        val day = bytes[offset + 3].toInt() and 0xFF
+        if (year in 2020..2099 && month in 1..12 && day in 1..31) {
+            return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
         }
-
-        val mins = ((bytes[2].toInt() and 0xFF) shl 8) or (bytes[3].toInt() and 0xFF)
-        return mins.takeIf { it in 1..960 }
+        return null
     }
 
     private fun computeChecksum(frame: ByteArray): Byte {
