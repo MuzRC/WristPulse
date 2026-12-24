@@ -1,6 +1,6 @@
 {
-  "latestVersion": "1.0.20",
-  "versionCode": 20,
-  "releaseNotes": "- Sambungan Bluetooth kini akan menyambung semula secara automatik jika terputus.\n- Data jam tangan anda akan disegerakkan secara berkala ke dalam aplikasi tanpa perlu anda lakukan secara manual.\n- Masa pada peranti diselaraskan secara automatik setiap hari.\n- Anda kini boleh mengeksport data dalam format CSV dengan lebih mudah.",
-  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.20/WristPulse-v1.0.20-signed.apk"
+  "latestVersion": "1.0.22",
+  "versionCode": 22,
+  "releaseNotes": "- Kini anda boleh menetapkan sasaran langkah harian dan melihat bar kemajuan untuk memantau pencapaian anda dengan lebih mudah.\n- Ditambahkan pintasan tetapan pengecualian bateri Android bagi memastikan aplikasi berjalan lancar tanpa terganggu oleh sistem penjimatan kuasa.",
+  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.22/WristPulse-v1.0.22-signed.apk"
 }
