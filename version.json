@@ -1,6 +1,6 @@
 {
-  "latestVersion": "1.0.16",
-  "versionCode": 16,
-  "releaseNotes": "- Membolehkan anda melihat sejarah rekod kesihatan untuk tempoh 7 hari yang lalu.\n- Menambah fungsi penapis tarikh yang lebih mudah untuk menyemak data langkah harian anda.",
-  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.16/WristPulse-v1.0.16-signed.apk"
+  "latestVersion": "1.0.18",
+  "versionCode": 18,
+  "releaseNotes": "- Peningkatan prestasi pada proses penyegerakan data kesihatan supaya berjalan lebih lancar dan teratur.\n- Memastikan rekod sejarah kesihatan anda disimpan dengan tepat mengikut tarikh sebenar.",
+  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.18/WristPulse-v1.0.18-signed.apk"
 }
