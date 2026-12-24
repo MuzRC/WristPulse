@@ -1,71 +1,99 @@
-# PROJECT HANDOFF: WristPulse
+============================================================
+WRISTPULSE - PANDUAN HANDOFF PROJEK (MuzRC/WristPulse)
+============================================================
+Pencipta      : Musa Bin Sarudin (MuzRC)
+Repositori    : https://github.com/MuzRC/WristPulse
+Platform      : Android (Kotlin + Jetpack Compose + Material 3)
+JDK / Gradle  : Java 21 / Gradle 8.9 / AGP 8.7.2 / Kotlin 2.0.21
+SDK           : compileSdk 35 | targetSdk 35 | minSdk 26
+Bahasa UI     : Dwi-Bahasa (Bahasa Melayu & English)
 
-## 1. Project Overview
-- **App Name:** WristPulse
-- **Repository:** https://github.com/MuzRC/WristPulse (Branch: `main`)
-- **Platform:** Android (Kotlin, Jetpack Compose / BLE `BluetoothGatt`)
-- **Goal:** Build a lightweight, privacy-first, offline-capable companion app for the Aolon GTR Ultra smartwatch (replacing the official GloryFit app) with custom notifications, health data logging, RSSI proximity alerts, and watch-to-phone remote automation.
+------------------------------------------------------------
+1. SPESIFIKASI JAM SASARAN (DISAHKAN VIA nRF CONNECT)
+------------------------------------------------------------
+Model Jam     : AOLON GTR ULTRA
+Alamat MAC    : 78:02:B7:58:7E:F2
+App Asal      : GloryFit v4.0.16 (Protokol GloryFit Standard)
+Firmware      : RH281LKQMV008721
+Cip           : Realtek BLE (OTA UUID hujung -3c17-d293-8e48-14fe2e4da212)
 
----
+UUID Penting:
+- Battery Service : 0000180f-0000-1000-8000-00805f9b34fb (0x180F)
+- Battery Level   : 00002a19-0000-1000-8000-00805f9b34fb (0x2A19) [READ, NOTIFY]
+- GloryFit Main   : 000055ff-0000-1000-8000-00805f9b34fb (0x55FF)
+- GloryFit TX     : 000033f1-0000-1000-8000-00805f9b34fb (0x33F1) [READ, WRITE]
+- GloryFit RX     : 000033f2-0000-1000-8000-00805f9b34fb (0x33F2) [NOTIFY]
+- CCCD Descriptor : 00002902-0000-1000-8000-00805f9b34fb (0x2902)
 
-## 2. Target Hardware & Protocol Details
-- **Device Name:** AOLON GTR ULTRA
-- **MAC Address:** `78:02:B7:58:7E:F2`
-- **Original Companion App:** GloryFit (Version 4.0.16 — Standard GloryFit protocol, NOT GloryFitPro)
-- **Firmware Version:** `RH281LKQMV008721`
-- **Chipset Family:** Realtek (identified via OTA DFU UUID suffix `-3c17-d293-8e48-14fe2e4da212`)
-- **Open-Source Protocol Reference:** Gadgetbridge (`gloryfit` device support)
+AMARAN KERAS:
+- JANGAN hantar sebarang paket ke servis OTA Realtek (0000d0ff-..., 00006287-..., 000002fd-...).
+- Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
----
+------------------------------------------------------------
+2. STRUKTUR DIREKTORI SEMASA (FASA 1)
+------------------------------------------------------------
+WristPulse/
+├── .gitignore
+├── build.gradle.kts
+├── gradle.properties
+├── handoff.txt
+├── README.md
+├── settings.gradle.kts
+└── app/
+    ├── build.gradle.kts
+    ├── proguard-rules.pro
+    └── src/main/
+        ├── AndroidManifest.xml
+        ├── java/com/muzrc/wristpulse/
+        │   ├── MainActivity.kt
+        │   ├── ble/
+        │   │   ├── BleConstants.kt
+        │   │   └── BleManager.kt
+        │   ├── data/
+        │   │   └── AppPreferences.kt
+        │   ├── i18n/
+        │   │   └── AppStrings.kt
+        │   ├── model/
+        │   │   └── AppModels.kt
+        │   ├── ui/
+        │   │   ├── screens/
+        │   │   │   ├── BleLabScreen.kt
+        │   │   │   ├── ControlScreen.kt
+        │   │   │   ├── DashboardScreen.kt
+        │   │   │   └── SettingsScreen.kt
+        │   │   └── theme/
+        │   │       └── Theme.kt
+        │   └── viewmodel/
+        │       └── WristPulseViewModel.kt
+        └── res/
+            ├── drawable/
+            │   ├── ic_launcher_background.xml
+            │   └── ic_launcher_foreground.xml
+            ├── mipmap-anydpi-v26/
+            │   ├── ic_launcher.xml
+            │   └── ic_launcher_round.xml
+            ├── values/
+            │   ├── strings.xml
+            │   └── themes.xml
+            └── xml/
+                ├── backup_rules.xml
+                └── data_extraction_rules.xml
 
-## 3. Verified BLE GATT Map (Scanned via nRF Connect)
+------------------------------------------------------------
+3. STATUS KERJA & FASA PEMBANGUNAN
+------------------------------------------------------------
+[SELESAI - FASA 1]
+- Rangka projek Android Kotlin + Jetpack Compose + Material 3 (R8 aktif untuk release).
+- Navigasi 4 tab: Utama (Dashboard), Kawalan (Control), Konsol BLE (Lab), Tetapan (Settings).
+- Dwi-bahasa penuh (BM / EN) & pilihan tema (Gelap lalai / Cerah / Sistem).
+- Teras BLE (BleManager.kt) dengan Operation Queue, imbasan BLE, sambungan terus MAC 78:02:B7:58:7E:F2, bacaan + langganan NOTIFY bateri (0x2A19), bacaan RSSI berkala, dan log masa nyata.
+- Semakan status izin di Tetapan (BLE, Notifikasi, Pasang APK Unknown Apps).
 
-### Standard Battery Service
-- **Service UUID (`0x180F`):** `0000180f-0000-1000-8000-00805f9b34fb`
-- **Battery Level (`0x2A19`):** `00002a19-0000-1000-8000-00805f9b34fb`
-  - Properties: `READ`, `NOTIFY`
-  - Descriptor (`0x2902`): `00002902-0000-1000-8000-00805f9b34fb` (CCCD)
+[DIRANCANG - FASA 2]
+- Aktifkan saluran GloryFit TX (0x33F1) & RX (0x33F2) secara penuh.
+- Penghantar kod Hex manual di tab Konsol BLE + pemapar paket RX.
+- Butang kawalan jam (Getar / Find Watch, Selaras Masa) & tapak Foreground Service supaya sambungan kekal hidup di latar belakang.
 
-### GloryFit Primary Control & Data Service
-- **Service UUID (`0x55FF`):** `000055ff-0000-1000-8000-00805f9b34fb`
-- **TX / Command Write (`0x33F1`):** `000033f1-0000-1000-8000-00805f9b34fb`
-  - Properties: `READ`, `WRITE`
-  - Packet Size: 20-byte standard BLE frames
-- **RX / Response Notify (`0x33F2`):** `000033f2-0000-1000-8000-00805f9b34fb`
-  - Properties: `NOTIFY`
-  - Descriptor (`0x2902`): `00002902-0000-1000-8000-00805f9b34fb` (CCCD - must be enabled to receive responses)
-
-### Auxiliary OEM Services (Bulk Data / Watchface)
-- `0x56FF`, `0x60FF`, `0x61FF`
-
-### DANGER — DO NOT WRITE (Realtek OTA DFU Services)
-- `0000d0ff-3c17-d293-8e48-14fe2e4da212`
-- `00006287-3c17-d293-8e48-14fe2e4da212`
-- `000002fd-3c17-d293-8e48-14fe2e4da212`
-*(Warning: Sending arbitrary bytes to these UUIDs can brick the watch firmware.)*
-
----
-
-## 4. CI/CD & GitHub Actions Secrets (Configured)
-The following repository secrets are already set up in `MuzRC/WristPulse` for automated signed APK builds and AI features:
-- `KEYSTORE_BASE64`
-- `STORE_PASSWORD`
-- `KEY_ALIAS`
-- `KEY_PASSWORD`
-- `GEMINI_API_KEY`
-
----
-
-## 5. Planned Architecture & Milestones
-1. **Phase 1 — Core BLE Engine:**
-   - Android 12+ runtime permissions (`BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, `POST_NOTIFICATIONS`).
-   - Foreground Service for persistent background connection.
-   - Sequential BLE GATT operation queue (prevent dropped commands).
-   - Direct connect to MAC `78:02:B7:58:7E:F2` + live Battery Level (`0x2A19`) & RSSI monitor.
-2. **Phase 2 — GloryFit Protocol Integration (`0x55FF`):**
-   - Enable `NOTIFY` on `0x33F2`.
-   - Implement Time Sync, Find Watch (vibration), and Custom Filtered Notifications via `0x33F1`.
-3. **Phase 3 — Advanced Features:**
-   - Local offline health database (Steps, Heart Rate, SpO2, Sleep) with CSV/JSON export.
-   - Watch-to-phone remote triggers (intercept Camera Shutter / Find Phone / Music packets on `0x33F2`).
-   - RSSI proximity anti-loss alert.
+[DIRANCANG - FASA 3]
+- Sistem In-App Updater: semak version.json GitHub, muat turun APK terus-menerus walaupun skrin padam (Foreground Service + progress bar), dan pemasangan APK manual via FileProvider.
+- Tambah workflow GitHub Actions (.github/workflows/build-apk.yml) versi WristPulse (secrets sudah sedia: GEMINI_API_KEY, KEYSTORE_BASE64, KEY_ALIAS, STORE_PASSWORD, KEY_PASSWORD) termasuk paths-ignore untuk handoff.txt.

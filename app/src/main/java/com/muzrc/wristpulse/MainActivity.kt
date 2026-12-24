@@ -1,0 +1,207 @@
+package com.muzrc.wristpulse
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.muzrc.wristpulse.i18n.StringsProvider
+import com.muzrc.wristpulse.model.BottomTab
+import com.muzrc.wristpulse.ui.screens.BleLabScreen
+import com.muzrc.wristpulse.ui.screens.ControlScreen
+import com.muzrc.wristpulse.ui.screens.DashboardScreen
+import com.muzrc.wristpulse.ui.screens.SettingsScreen
+import com.muzrc.wristpulse.ui.theme.WristPulseTheme
+import com.muzrc.wristpulse.viewmodel.WristPulseViewModel
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: WristPulseViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            WristPulseApp(
+                viewModel = viewModel,
+                onOpenInstallSettings = { openUnknownAppSourcesSettings() }
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshSystemStatus()
+    }
+
+    private fun openUnknownAppSourcesSettings() {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:$packageName")
+        )
+        startActivity(intent)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WristPulseApp(
+    viewModel: WristPulseViewModel,
+    onOpenInstallSettings: () -> Unit
+) {
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val language by viewModel.language.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val targetName by viewModel.targetName.collectAsStateWithLifecycle()
+    val targetMac by viewModel.targetMac.collectAsStateWithLifecycle()
+    val permissionStatus by viewModel.permissionStatus.collectAsStateWithLifecycle()
+    val isBluetoothEnabled by viewModel.isBluetoothEnabled.collectAsStateWithLifecycle()
+
+    val connectionState by viewModel.bleManager.connectionState.collectAsStateWithLifecycle()
+    val batteryLevel by viewModel.bleManager.batteryLevel.collectAsStateWithLifecycle()
+    val rssi by viewModel.bleManager.rssi.collectAsStateWithLifecycle()
+    val isScanning by viewModel.bleManager.isScanning.collectAsStateWithLifecycle()
+    val scannedDevices by viewModel.bleManager.scannedDevices.collectAsStateWithLifecycle()
+    val discoveredServices by viewModel.bleManager.discoveredServices.collectAsStateWithLifecycle()
+    val logs by viewModel.bleManager.logs.collectAsStateWithLifecycle()
+
+    val strings = StringsProvider.forLanguage(language)
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.refreshSystemStatus()
+    }
+
+    fun requestRequiredPermissions() {
+        val perms = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            perms.add(Manifest.permission.BLUETOOTH_SCAN)
+            perms.add(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            perms.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        permissionLauncher.launch(perms.toTypedArray())
+    }
+
+    WristPulseTheme(themeMode = themeMode) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = strings.appTitle,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                    )
+                )
+            },
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(
+                        selected = selectedTab == BottomTab.DASHBOARD,
+                        onClick = { viewModel.selectTab(BottomTab.DASHBOARD) },
+                        icon = { Icon(Icons.Default.Dashboard, contentDescription = strings.tabDashboard) },
+                        label = { Text(strings.tabDashboard) }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == BottomTab.CONTROL,
+                        onClick = { viewModel.selectTab(BottomTab.CONTROL) },
+                        icon = { Icon(Icons.Default.Tune, contentDescription = strings.tabControl) },
+                        label = { Text(strings.tabControl) }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == BottomTab.LAB,
+                        onClick = { viewModel.selectTab(BottomTab.LAB) },
+                        icon = { Icon(Icons.Default.Terminal, contentDescription = strings.tabLab) },
+                        label = { Text(strings.tabLab) }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == BottomTab.SETTINGS,
+                        onClick = { viewModel.selectTab(BottomTab.SETTINGS) },
+                        icon = { Icon(Icons.Default.Settings, contentDescription = strings.tabSettings) },
+                        label = { Text(strings.tabSettings) }
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Box(modifier = Modifier.padding(innerPadding)) {
+                when (selectedTab) {
+                    BottomTab.DASHBOARD -> DashboardScreen(
+                        strings = strings,
+                        watchName = targetName,
+                        watchMac = targetMac,
+                        connectionState = connectionState,
+                        batteryLevel = batteryLevel,
+                        rssi = rssi,
+                        isBluetoothEnabled = isBluetoothEnabled,
+                        blePermissionGranted = permissionStatus.bleGranted,
+                        onConnectClick = { viewModel.connectTargetWatch() },
+                        onDisconnectClick = { viewModel.disconnectWatch() },
+                        onRefreshClick = { viewModel.refreshReadings() },
+                        onRequestPermissions = { requestRequiredPermissions() }
+                    )
+
+                    BottomTab.CONTROL -> ControlScreen(strings = strings)
+
+                    BottomTab.LAB -> BleLabScreen(
+                        strings = strings,
+                        isScanning = isScanning,
+                        scannedDevices = scannedDevices,
+                        logs = logs,
+                        onToggleScan = { viewModel.toggleScan() },
+                        onSelectDevice = { viewModel.selectScannedDevice(it) },
+                        onClearLogs = { viewModel.bleManager.clearLogs() }
+                    )
+
+                    BottomTab.SETTINGS -> SettingsScreen(
+                        strings = strings,
+                        watchName = targetName,
+                        watchMac = targetMac,
+                        discoveredServices = discoveredServices,
+                        language = language,
+                        themeMode = themeMode,
+                        permissionStatus = permissionStatus,
+                        onLanguageChange = { viewModel.setLanguage(it) },
+                        onThemeModeChange = { viewModel.setThemeMode(it) },
+                        onRequestPermissions = { requestRequiredPermissions() },
+                        onOpenInstallSettings = onOpenInstallSettings
+                    )
+                }
+            }
+        }
+    }
+}

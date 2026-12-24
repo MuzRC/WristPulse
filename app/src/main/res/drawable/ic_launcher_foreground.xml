@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Watch ring -->
+    <path
+        android:pathData="M54,26A28,28 0 1,1 53.99,26Z"
+        android:strokeWidth="4.5"
+        android:strokeColor="#10B981"
+        android:fillColor="#00000000" />
+    <!-- Pulse line -->
+    <path
+        android:pathData="M34,55 L44,55 L49,42 L56,67 L62,48 L66,55 L74,55"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeColor="#22D3EE"
+        android:fillColor="#00000000" />
+</vector>
