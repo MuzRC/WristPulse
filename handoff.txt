@@ -34,9 +34,12 @@ AMARAN KERAS:
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 2)
+2. STRUKTUR DIREKTORI SEMASA (FASA 3 - LENGKAP)
 ------------------------------------------------------------
 WristPulse/
+├── .github/
+│   └── workflows/
+│       └── build-apk.yml
 ├── .gitignore
 ├── build.gradle.kts
 ├── gradle.properties
@@ -71,6 +74,11 @@ WristPulse/
         │   │   │   └── SettingsScreen.kt
         │   │   └── theme/
         │   │       └── Theme.kt
+        │   ├── updater/
+        │   │   ├── ApkDownloadService.kt
+        │   │   ├── ApkInstaller.kt
+        │   │   ├── UpdateManager.kt
+        │   │   └── UpdateModels.kt
         │   └── viewmodel/
         │       └── WristPulseViewModel.kt
         └── res/
@@ -85,7 +93,8 @@ WristPulse/
             │   └── themes.xml
             └── xml/
                 ├── backup_rules.xml
-                └── data_extraction_rules.xml
+                ├── data_extraction_rules.xml
+                └── file_paths.xml
 
 ------------------------------------------------------------
 3. STATUS KERJA & FASA PEMBANGUNAN
@@ -98,13 +107,20 @@ WristPulse/
 - Semakan status izin di Tetapan (BLE, Notifikasi, Pasang APK Unknown Apps).
 
 [SELESAI - FASA 2]
-- WristPulseApplication.kt untuk berkongsi satu instans BleManager antara UI dan servis latar belakang.
-- GloryFitProtocol.kt: penghurai/penjana paket Hex, templat Getar (Find Watch) & Selaras Masa (Sync Time), dan konstanta siaran automasi.
-- Saluran dwi-hala GloryFit aktif sepenuhnya: auto-langgan NOTIFY 0x33F2 dan penghantaran arahan beratur ke 0x33F1.
-- Konsol BLE (BleLabScreen): Penghantar Hex Manual (0x33F1) aktif dengan butang pratetap (Uji Getar / Uji Masa) dan log berwarna TX/RX.
-- Tab Kawalan (ControlScreen): Butang Getar & Selaras Masa aktif, suis Servis Latar Belakang (Keep-Alive), dan suis Pencetus Automasi (siaran Intent ke MacroDroid + paparan paket RX terakhir).
-- BleForegroundService.kt: Foreground Service jenis connectedDevice untuk mengekalkan sambungan jam walaupun skrin padam.
+- WristPulseApplication.kt untuk berkongsi instans BleManager & UpdateManager.
+- GloryFitProtocol.kt: penghurai/penjana paket Hex, templat Getar & Selaras Masa, dan siaran MacroDroid.
+- Saluran dwi-hala GloryFit aktif sepenuhnya (auto-langgan NOTIFY 0x33F2 & TX beratur ke 0x33F1).
+- Konsol BLE aktif dengan penghantar Hex manual, pratetap ujian, dan log berwarna TX/RX.
+- Tab Kawalan aktif dengan suis Servis Latar Belakang (BleForegroundService) & Pencetus MacroDroid.
 
-[DIRANCANG - FASA 3]
-- Sistem In-App Updater: semak version.json GitHub, muat turun APK terus-menerus walaupun skrin padam (Foreground Service + bar kemajuan), dan pemasangan APK manual via FileProvider.
-- Tambah workflow GitHub Actions (.github/workflows/build-apk.yml) versi WristPulse (secrets sudah sedia: GEMINI_API_KEY, KEYSTORE_BASE64, KEY_ALIAS, STORE_PASSWORD, KEY_PASSWORD) termasuk paths-ignore untuk handoff.txt.
+[SELESAI - FASA 3]
+- Sistem In-App Updater penuh (updater/):
+  * UpdateManager.kt menyemak version.json terus dari GitHub MuzRC/WristPulse.
+  * ApkDownloadService.kt (Foreground Service dataSync + Partial WakeLock + sokongan redirect GitHub Releases) membolehkan muat turun APK terus berjalan walaupun skrin telefon padam.
+  * ApkInstaller.kt + FileProvider (file_paths.xml) untuk pemasangan APK manual terus dari dalam app atau notifikasi siap muat turun.
+- Workflow CI/CD (.github/workflows/build-apk.yml) versi WristPulse lengkap dengan paths-ignore untuk handoff.txt, auto versioning, Gemini release notes, zipalign & apksigner, GitHub Releases, dan kemaskini version.json automatik.
+
+[CADANGAN FASA 4 - SELEPAS UJIAN JAM SEBENAR]
+- Sahkan kod hex sebenar Getar, Selaras Masa, Notifikasi WhatsApp, BPM & Langkah melalui Konsol BLE di jam AOLON GTR ULTRA.
+- Tambah NotificationListenerService (penapis kata kunci WhatsApp & amaran bateri/suhu telefon ke jam).
+- Tambah pangkalan data kesihatan offline (Room/SQLite) & eksport CSV/JSON.

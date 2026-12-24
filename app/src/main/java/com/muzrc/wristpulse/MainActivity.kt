@@ -1,11 +1,8 @@
 package com.muzrc.wristpulse
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -39,6 +36,7 @@ import com.muzrc.wristpulse.ui.screens.ControlScreen
 import com.muzrc.wristpulse.ui.screens.DashboardScreen
 import com.muzrc.wristpulse.ui.screens.SettingsScreen
 import com.muzrc.wristpulse.ui.theme.WristPulseTheme
+import com.muzrc.wristpulse.updater.ApkInstaller
 import com.muzrc.wristpulse.viewmodel.WristPulseViewModel
 
 class MainActivity : ComponentActivity() {
@@ -50,7 +48,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             WristPulseApp(
                 viewModel = viewModel,
-                onOpenInstallSettings = { openUnknownAppSourcesSettings() }
+                onOpenInstallSettings = { ApkInstaller.openInstallPermissionSettings(this) }
             )
         }
     }
@@ -58,14 +56,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshSystemStatus()
-    }
-
-    private fun openUnknownAppSourcesSettings() {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:$packageName")
-        )
-        startActivity(intent)
     }
 }
 
@@ -94,6 +84,9 @@ private fun WristPulseApp(
     val scannedDevices by viewModel.bleManager.scannedDevices.collectAsStateWithLifecycle()
     val discoveredServices by viewModel.bleManager.discoveredServices.collectAsStateWithLifecycle()
     val logs by viewModel.bleManager.logs.collectAsStateWithLifecycle()
+
+    val updateState by viewModel.updateManager.updateState.collectAsStateWithLifecycle()
+    val cachedApkPath by viewModel.updateManager.cachedApkPath.collectAsStateWithLifecycle()
 
     val strings = StringsProvider.forLanguage(language)
 
@@ -211,10 +204,16 @@ private fun WristPulseApp(
                         language = language,
                         themeMode = themeMode,
                         permissionStatus = permissionStatus,
+                        updateState = updateState,
+                        cachedApkPath = cachedApkPath,
                         onLanguageChange = { viewModel.setLanguage(it) },
                         onThemeModeChange = { viewModel.setThemeMode(it) },
                         onRequestPermissions = { requestRequiredPermissions() },
-                        onOpenInstallSettings = onOpenInstallSettings
+                        onOpenInstallSettings = onOpenInstallSettings,
+                        onCheckUpdate = { viewModel.checkForUpdates() },
+                        onStartDownload = { viewModel.startApkDownload(it) },
+                        onCancelDownload = { viewModel.cancelApkDownload() },
+                        onInstallApk = { viewModel.installApk(it) }
                     )
                 }
             }

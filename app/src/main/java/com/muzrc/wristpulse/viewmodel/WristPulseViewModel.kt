@@ -15,6 +15,9 @@ import com.muzrc.wristpulse.model.BottomTab
 import com.muzrc.wristpulse.model.PermissionStatus
 import com.muzrc.wristpulse.model.ScannedDevice
 import com.muzrc.wristpulse.service.BleForegroundService
+import com.muzrc.wristpulse.updater.ApkInstaller
+import com.muzrc.wristpulse.updater.UpdateInfo
+import com.muzrc.wristpulse.updater.UpdateManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +27,7 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
     private val app = application as WristPulseApplication
     private val prefs = app.appPreferences
     val bleManager: BleManager = app.bleManager
+    val updateManager: UpdateManager = app.updateManager
 
     private val _selectedTab = MutableStateFlow(BottomTab.DASHBOARD)
     val selectedTab: StateFlow<BottomTab> = _selectedTab.asStateFlow()
@@ -136,9 +140,26 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
         return bleManager.writeGloryFitCommand(bytes, "TX HEX")
     }
 
+    fun checkForUpdates() {
+        updateManager.checkForUpdates()
+    }
+
+    fun startApkDownload(info: UpdateInfo) {
+        updateManager.startDownload(info)
+    }
+
+    fun cancelApkDownload() {
+        updateManager.cancelDownload()
+    }
+
+    fun installApk(apkPath: String) {
+        ApkInstaller.installApk(app, apkPath)
+    }
+
     fun refreshSystemStatus() {
         _permissionStatus.value = checkPermissionsNow()
         _isBluetoothEnabled.value = bleManager.isBluetoothEnabled()
+        updateManager.refreshCachedApk()
     }
 
     private fun checkPermissionsNow(): PermissionStatus {
@@ -151,7 +172,7 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             true
         }
-        val installOk = app.packageManager.canRequestPackageInstalls()
+        val installOk = ApkInstaller.canInstallPackages(app)
         return PermissionStatus(
             bleGranted = bleOk,
             notificationsGranted = notifOk,

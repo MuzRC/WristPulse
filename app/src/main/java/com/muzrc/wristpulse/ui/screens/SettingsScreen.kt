@@ -14,21 +14,29 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,8 +46,12 @@ import com.muzrc.wristpulse.model.AppLanguage
 import com.muzrc.wristpulse.model.AppThemeMode
 import com.muzrc.wristpulse.model.GattServiceInfo
 import com.muzrc.wristpulse.model.PermissionStatus
+import com.muzrc.wristpulse.ui.theme.CyanSecondary
 import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
 import com.muzrc.wristpulse.ui.theme.ErrorRed
+import com.muzrc.wristpulse.updater.UpdateInfo
+import com.muzrc.wristpulse.updater.UpdateState
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -50,10 +62,16 @@ fun SettingsScreen(
     language: AppLanguage,
     themeMode: AppThemeMode,
     permissionStatus: PermissionStatus,
+    updateState: UpdateState,
+    cachedApkPath: String?,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onRequestPermissions: () -> Unit,
-    onOpenInstallSettings: () -> Unit
+    onOpenInstallSettings: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onStartDownload: (UpdateInfo) -> Unit,
+    onCancelDownload: () -> Unit,
+    onInstallApk: (String) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -67,6 +85,235 @@ fun SettingsScreen(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
+
+        // In-App Updater Card (Active in Phase 3)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = EmeraldPrimary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.appUpdateTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Text(
+                    text = strings.appUpdateDesc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                when (updateState) {
+                    is UpdateState.Idle -> {
+                        Button(
+                            onClick = onCheckUpdate,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.checkUpdateBtn, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    is UpdateState.Checking -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = CyanSecondary
+                            )
+                            Text(
+                                text = strings.checkingUpdate,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CyanSecondary
+                            )
+                        }
+                    }
+
+                    is UpdateState.UpToDate -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${strings.upToDateMsg} (v${updateState.currentVersion})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EmeraldPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onCheckUpdate,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(strings.checkUpdateBtn)
+                        }
+                    }
+
+                    is UpdateState.UpdateAvailable -> {
+                        val info = updateState.info
+                        Text(
+                            text = "${strings.updateAvailableTitle}: v${info.latestVersion} (Build ${info.versionCode})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EmeraldPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (info.releaseNotes.isNotBlank()) {
+                            Text(
+                                text = info.releaseNotes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Button(
+                            onClick = { onStartDownload(info) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("${strings.downloadApkBtn} v${info.latestVersion}", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    is UpdateState.Downloading -> {
+                        val sizeText = if (updateState.totalBytes > 0L) {
+                            String.format(
+                                Locale.US,
+                                "%.1f / %.1f MB (%d%%)",
+                                updateState.downloadedBytes / (1024f * 1024f),
+                                updateState.totalBytes / (1024f * 1024f),
+                                updateState.progressPercent
+                            )
+                        } else {
+                            String.format(
+                                Locale.US,
+                                "%.1f MB",
+                                updateState.downloadedBytes / (1024f * 1024f)
+                            )
+                        }
+
+                        Text(
+                            text = "WristPulse v${updateState.versionName} • $sizeText",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = CyanSecondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        LinearProgressIndicator(
+                            progress = { (updateState.progressPercent.coerceIn(0, 100)) / 100f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = CyanSecondary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+
+                        Text(
+                            text = strings.downloadingScreenOffHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        OutlinedButton(
+                            onClick = onCancelDownload,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.cancelDownloadBtn)
+                        }
+                    }
+
+                    is UpdateState.ReadyToInstall -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${strings.readyToInstallTitle} (v${updateState.versionName})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = EmeraldPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Button(
+                            onClick = { onInstallApk(updateState.apkPath) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                        ) {
+                            Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.installApkManualBtn, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    is UpdateState.Error -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = ErrorRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = updateState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ErrorRed
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onCheckUpdate,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(strings.checkUpdateBtn)
+                        }
+                    }
+                }
+
+                // Manual Install Button for previously downloaded APK
+                if (cachedApkPath != null && updateState !is UpdateState.ReadyToInstall && updateState !is UpdateState.Downloading) {
+                    OutlinedButton(
+                        onClick = { onInstallApk(cachedApkPath) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.installCachedApkBtn)
+                    }
+                }
+            }
+        }
 
         // Language & Theme
         Card(
@@ -189,40 +436,6 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                }
-            }
-        }
-
-        // In-App Updater Card (Phase 3 ready)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = EmeraldPrimary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = strings.appUpdateTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = strings.appUpdateDesc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(strings.checkUpdateBtn)
                 }
             }
         }

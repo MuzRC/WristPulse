@@ -1,0 +1,295 @@
+name: Build WristPulse Release APK
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'version.json'
+      - 'handoff.txt'
+      - 'README.md'
+      - '**.md'
+  workflow_dispatch:
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  build-release:
+    name: Build, Version & Publish Release
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+
+    steps:
+      # 1. Checkout repo dengan sejarah commit penuh
+      - name: 1. Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # 2. Kira Versi & Jana Release Notes Mesra Pengguna (Gemini 3.5 Flash Lite)
+      - name: 2. Kira Versi & Jana Release Notes Mesra Pengguna (Gemini 3.5 Flash Lite)
+        id: versioning
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          TOTAL_COMMITS=$(git rev-list --count HEAD)
+
+          if [ "$TOTAL_COMMITS" -ge 100 ]; then
+            MAJOR=$((TOTAL_COMMITS / 100))
+            MINOR=$(((TOTAL_COMMITS / 10) % 10))
+            PATCH=$((TOTAL_COMMITS % 10))
+            APP_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+          else
+            APP_VERSION="1.0.${TOTAL_COMMITS}"
+          fi
+
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$TOTAL_COMMITS" >> "$GITHUB_ENV"
+          export APP_VERSION
+          export VERSION_CODE
+
+          echo "Versi APK Dijana: v$APP_VERSION (Build Code: $TOTAL_COMMITS)"
+
+          python3 - << 'EOF'
+          import json, os, re, subprocess, urllib.request
+
+          app_ver = os.environ["APP_VERSION"]
+          api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+
+          def fetch_filtered_logs(rev_range=None):
+              cmd = ["git", "log", "--no-merges", "--pretty=format:%an\t%s"]
+              if rev_range:
+                  cmd.insert(2, rev_range)
+              else:
+                  cmd.insert(2, "-15")
+              output = subprocess.check_output(cmd).decode("utf-8", errors="ignore").strip()
+              cleaned = []
+              for line in output.splitlines():
+                  parts = line.split("\t", 1)
+                  if len(parts) != 2:
+                      continue
+                  author = parts[0].strip().lower()
+                  subject = parts[1].strip()
+                  low_sub = subject.lower()
+
+                  # Abaikan commit automatik daripada bot & kemaskini version.json
+                  if "github-actions" in author or "[bot]" in author:
+                      continue
+                  if "version.json" in low_sub or "[skip ci]" in low_sub:
+                      continue
+                  if low_sub.startswith("chore: kemaskini version"):
+                      continue
+
+                  cleaned.append(f"- {subject}")
+              return "\n".join(cleaned).strip()
+
+          try:
+              last_tag = subprocess.check_output(
+                  ["git", "describe", "--tags", "--abbrev=0"],
+                  stderr=subprocess.DEVNULL
+              ).decode("utf-8", errors="ignore").strip()
+              raw_logs = fetch_filtered_logs(f"{last_tag}..HEAD")
+          except Exception:
+              raw_logs = fetch_filtered_logs(None)
+
+          if not raw_logs:
+              raw_logs = "- Penambahbaikan prestasi dan kestabilan aplikasi WristPulse."
+
+          ai_summary = ""
+          if api_key:
+              try:
+                  url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+                  prompt = (
+                      f"Tukarkan log commit teknikal berikut kepada nota kemas kini aplikasi WristPulse versi v{app_ver} "
+                      "dalam Bahasa Melayu yang ringkas, mesra pengguna biasa, dan mudah difahami.\n"
+                      "Syarat:\n"
+                      "- Guna bullet point (- ).\n"
+                      "- Buang istilah teknikal pengaturcaraan, nama fail, atau hash commit.\n"
+                      "- JANGAN sebut nombor versi lama atau ayat 'Kemas kini aplikasi kepada versi ...'.\n"
+                      "- Fokus kepada apa yang pengguna dapat atau masalah yang telah dibaiki.\n"
+                      "- Terus beri senarai bullet point tanpa tajuk, tanpa tanda #, dan tanpa ayat pengenalan atau penutup.\n\n"
+                      f"Log commit:\n{raw_logs}"
+                  )
+                  payload = json.dumps({
+                      "contents": [{"parts": [{"text": prompt}]}],
+                      "generationConfig": {
+                          "temperature": 0.4
+                      }
+                  }).encode("utf-8")
+
+                  req = urllib.request.Request(
+                      url,
+                      data=payload,
+                      headers={
+                          "Content-Type": "application/json",
+                          "x-goog-api-key": api_key
+                      }
+                  )
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      data = json.loads(resp.read().decode("utf-8"))
+                      ai_summary = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                  print("Berjaya menjana release notes menggunakan Gemini 3.5 Flash Lite!")
+              except Exception as e:
+                  print(f"Amaran Gemini API gagal ({type(e).__name__}), guna log asal sebagai sandaran.")
+                  ai_summary = raw_logs
+          else:
+              print("Amaran: GEMINI_API_KEY tiada, guna log asal sebagai sandaran.")
+              ai_summary = raw_logs
+
+          # Bersihkan blok markdown atau tajuk '#' jika AI tersilap keluarkan
+          ai_summary = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", ai_summary.strip())
+          clean_lines = [
+              line.strip()
+              for line in ai_summary.splitlines()
+              if line.strip() and not line.strip().startswith("#")
+          ]
+          ai_summary = "\n".join(clean_lines) if clean_lines else raw_logs
+
+          with open("clean_notes.txt", "w", encoding="utf-8") as f:
+              f.write(ai_summary)
+
+          with open("release_notes.md", "w", encoding="utf-8") as f:
+              f.write(f"### Apa Yang Baharu dalam WristPulse v{app_ver}\n\n")
+              f.write(f"{ai_summary}\n")
+          EOF
+
+      # 3. Setup Java JDK 21
+      - name: 3. Setup Java JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      # 4. Suntik Versi Dinamik ke dalam app/build.gradle.kts
+      - name: 4. Kemas Kini Versi dalam Gradle
+        run: |
+          GRADLE_FILE="app/build.gradle.kts"
+          if [ -f "$GRADLE_FILE" ]; then
+            echo "Mengemas kini versi ke $APP_VERSION (code: $VERSION_CODE)..."
+            sed -i "s/versionCode = [0-9]*/versionCode = $VERSION_CODE/g" "$GRADLE_FILE"
+            sed -i "s/versionName = ".*"/versionName = "$APP_VERSION"/g" "$GRADLE_FILE"
+          fi
+
+      # 5. Jana Gradle Wrapper jika belum ada & Beri Kebenaran
+      - name: 5. Sediakan Gradle Wrapper
+        run: |
+          if [ ! -f "gradlew" ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
+          chmod +x gradlew
+
+      # 5b. Aktifkan Cache Gradle (Wrapper, Dependencies & Build Cache)
+      - name: 5b. Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
+
+      # 6. Compile Release APK (dengan Build Cache & Parallel)
+      - name: 6. Compile Release APK
+        run: ./gradlew assembleRelease --build-cache --parallel --no-daemon --stacktrace
+
+      # 7. Zipalign & Tandatangan APK (Rahsia melalui env, bukan terus ke shell)
+      - name: 7. Zipalign & Sign APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/release"
+          trap 'rm -f release.keystore "$APK_DIR/aligned.apk"' EXIT
+
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > release.keystore
+          chmod 600 release.keystore
+
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "Build-Tools Digunakan: $BUILD_TOOLS"
+
+          UNSIGNED_APK=$(find "$APK_DIR" -maxdepth 1 \( -name "*unsigned.apk" -o -name "*-release.apk" \) | head -n 1)
+          if [ -z "$UNSIGNED_APK" ]; then
+            echo "Ralat: Fail APK release tidak ditemui dalam $APK_DIR" >&2
+            exit 1
+          fi
+
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" "$APK_DIR/aligned.apk"
+
+          FINAL_APK_NAME="WristPulse-v${APP_VERSION}-signed.apk"
+
+          "$BUILD_TOOLS/apksigner" sign --ks release.keystore \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out "$APK_DIR/$FINAL_APK_NAME" \
+            "$APK_DIR/aligned.apk"
+
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK_DIR/$FINAL_APK_NAME"
+
+          echo "SIGNED_APK_PATH=$APK_DIR/$FINAL_APK_NAME" >> "$GITHUB_ENV"
+
+      # 8. Muat Naik ke GitHub Releases
+      - name: 8. Cipta GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v${{ env.APP_VERSION }}"
+          name: "WristPulse Release v${{ env.APP_VERSION }}"
+          body_path: release_notes.md
+          files: ${{ env.SIGNED_APK_PATH }}
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # 9. Kemaskini & Push version.json Secara Automatik ke Repo
+      - name: 9. Kemaskini version.json di GitHub
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - << 'EOF'
+          import json, os
+
+          app_ver = os.environ["APP_VERSION"]
+          ver_code = int(os.environ["VERSION_CODE"])
+          repo = os.environ["GITHUB_REPOSITORY"]
+
+          if os.path.exists("clean_notes.txt"):
+              with open("clean_notes.txt", "r", encoding="utf-8") as f:
+                  clean_notes = f.read().strip()
+          else:
+              clean_notes = f"Kemaskini baharu WristPulse v{app_ver}"
+
+          payload = {
+              "latestVersion": app_ver,
+              "versionCode": ver_code,
+              "releaseNotes": clean_notes,
+              "downloadUrl": f"https://github.com/{repo}/releases/download/v{app_ver}/WristPulse-v{app_ver}-signed.apk"
+          }
+          with open("version.json", "w", encoding="utf-8") as f:
+              json.dump(payload, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          EOF
+
+          # Pulihkan app/build.gradle.kts yang diubah sementara pada Langkah 4 supaya rebase bersih
+          git checkout -- app/build.gradle.kts
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: kemaskini version.json ke v${APP_VERSION} (build ${VERSION_CODE}) [skip ci]"
+            git pull --rebase origin "$BRANCH_NAME"
+            git push origin "HEAD:$BRANCH_NAME"
+          fi
+
+      # 10. Simpan ke Actions Artifacts
+      - name: 10. Simpan ke Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WristPulse-v${{ env.APP_VERSION }}-APK
+          path: ${{ env.SIGNED_APK_PATH }}
+          retention-days: 14
