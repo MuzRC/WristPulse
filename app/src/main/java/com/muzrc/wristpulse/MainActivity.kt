@@ -80,12 +80,16 @@ private fun WristPulseApp(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val targetName by viewModel.targetName.collectAsStateWithLifecycle()
     val targetMac by viewModel.targetMac.collectAsStateWithLifecycle()
+    val keepAliveEnabled by viewModel.keepAliveEnabled.collectAsStateWithLifecycle()
+    val remoteBroadcastEnabled by viewModel.remoteBroadcastEnabled.collectAsStateWithLifecycle()
     val permissionStatus by viewModel.permissionStatus.collectAsStateWithLifecycle()
     val isBluetoothEnabled by viewModel.isBluetoothEnabled.collectAsStateWithLifecycle()
 
     val connectionState by viewModel.bleManager.connectionState.collectAsStateWithLifecycle()
     val batteryLevel by viewModel.bleManager.batteryLevel.collectAsStateWithLifecycle()
     val rssi by viewModel.bleManager.rssi.collectAsStateWithLifecycle()
+    val gloryChannelReady by viewModel.bleManager.gloryChannelReady.collectAsStateWithLifecycle()
+    val lastRxHex by viewModel.bleManager.lastRxHex.collectAsStateWithLifecycle()
     val isScanning by viewModel.bleManager.isScanning.collectAsStateWithLifecycle()
     val scannedDevices by viewModel.bleManager.scannedDevices.collectAsStateWithLifecycle()
     val discoveredServices by viewModel.bleManager.discoveredServices.collectAsStateWithLifecycle()
@@ -175,15 +179,27 @@ private fun WristPulseApp(
                         onRequestPermissions = { requestRequiredPermissions() }
                     )
 
-                    BottomTab.CONTROL -> ControlScreen(strings = strings)
+                    BottomTab.CONTROL -> ControlScreen(
+                        strings = strings,
+                        isChannelReady = gloryChannelReady,
+                        keepAliveEnabled = keepAliveEnabled,
+                        remoteBroadcastEnabled = remoteBroadcastEnabled,
+                        lastRxHex = lastRxHex,
+                        onFindWatchClick = { viewModel.sendFindWatchCommand() },
+                        onSyncTimeClick = { viewModel.sendSyncTimeCommand() },
+                        onKeepAliveToggle = { viewModel.setKeepAliveEnabled(it) },
+                        onRemoteBroadcastToggle = { viewModel.setRemoteBroadcastEnabled(it) }
+                    )
 
                     BottomTab.LAB -> BleLabScreen(
                         strings = strings,
                         isScanning = isScanning,
+                        isChannelReady = gloryChannelReady,
                         scannedDevices = scannedDevices,
                         logs = logs,
                         onToggleScan = { viewModel.toggleScan() },
                         onSelectDevice = { viewModel.selectScannedDevice(it) },
+                        onSendHex = { viewModel.sendRawHexCommand(it) },
                         onClearLogs = { viewModel.bleManager.clearLogs() }
                     )
 

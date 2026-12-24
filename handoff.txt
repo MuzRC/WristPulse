@@ -25,12 +25,16 @@ UUID Penting:
 - GloryFit RX     : 000033f2-0000-1000-8000-00805f9b34fb (0x33F2) [NOTIFY]
 - CCCD Descriptor : 00002902-0000-1000-8000-00805f9b34fb (0x2902)
 
+Broadcast Automasi (MacroDroid):
+- Action : com.muzrc.wristpulse.WATCH_RX_EVENT
+- Extras : "hex" (String), "mac" (String)
+
 AMARAN KERAS:
 - JANGAN hantar sebarang paket ke servis OTA Realtek (0000d0ff-..., 00006287-..., 000002fd-...).
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 1)
+2. STRUKTUR DIREKTORI SEMASA (FASA 2)
 ------------------------------------------------------------
 WristPulse/
 ├── .gitignore
@@ -46,15 +50,19 @@ WristPulse/
         ├── AndroidManifest.xml
         ├── java/com/muzrc/wristpulse/
         │   ├── MainActivity.kt
+        │   ├── WristPulseApplication.kt
         │   ├── ble/
         │   │   ├── BleConstants.kt
-        │   │   └── BleManager.kt
+        │   │   ├── BleManager.kt
+        │   │   └── GloryFitProtocol.kt
         │   ├── data/
         │   │   └── AppPreferences.kt
         │   ├── i18n/
         │   │   └── AppStrings.kt
         │   ├── model/
         │   │   └── AppModels.kt
+        │   ├── service/
+        │   │   └── BleForegroundService.kt
         │   ├── ui/
         │   │   ├── screens/
         │   │   │   ├── BleLabScreen.kt
@@ -89,11 +97,14 @@ WristPulse/
 - Teras BLE (BleManager.kt) dengan Operation Queue, imbasan BLE, sambungan terus MAC 78:02:B7:58:7E:F2, bacaan + langganan NOTIFY bateri (0x2A19), bacaan RSSI berkala, dan log masa nyata.
 - Semakan status izin di Tetapan (BLE, Notifikasi, Pasang APK Unknown Apps).
 
-[DIRANCANG - FASA 2]
-- Aktifkan saluran GloryFit TX (0x33F1) & RX (0x33F2) secara penuh.
-- Penghantar kod Hex manual di tab Konsol BLE + pemapar paket RX.
-- Butang kawalan jam (Getar / Find Watch, Selaras Masa) & tapak Foreground Service supaya sambungan kekal hidup di latar belakang.
+[SELESAI - FASA 2]
+- WristPulseApplication.kt untuk berkongsi satu instans BleManager antara UI dan servis latar belakang.
+- GloryFitProtocol.kt: penghurai/penjana paket Hex, templat Getar (Find Watch) & Selaras Masa (Sync Time), dan konstanta siaran automasi.
+- Saluran dwi-hala GloryFit aktif sepenuhnya: auto-langgan NOTIFY 0x33F2 dan penghantaran arahan beratur ke 0x33F1.
+- Konsol BLE (BleLabScreen): Penghantar Hex Manual (0x33F1) aktif dengan butang pratetap (Uji Getar / Uji Masa) dan log berwarna TX/RX.
+- Tab Kawalan (ControlScreen): Butang Getar & Selaras Masa aktif, suis Servis Latar Belakang (Keep-Alive), dan suis Pencetus Automasi (siaran Intent ke MacroDroid + paparan paket RX terakhir).
+- BleForegroundService.kt: Foreground Service jenis connectedDevice untuk mengekalkan sambungan jam walaupun skrin padam.
 
 [DIRANCANG - FASA 3]
-- Sistem In-App Updater: semak version.json GitHub, muat turun APK terus-menerus walaupun skrin padam (Foreground Service + progress bar), dan pemasangan APK manual via FileProvider.
+- Sistem In-App Updater: semak version.json GitHub, muat turun APK terus-menerus walaupun skrin padam (Foreground Service + bar kemajuan), dan pemasangan APK manual via FileProvider.
 - Tambah workflow GitHub Actions (.github/workflows/build-apk.yml) versi WristPulse (secrets sudah sedia: GEMINI_API_KEY, KEYSTORE_BASE64, KEY_ALIAS, STORE_PASSWORD, KEY_PASSWORD) termasuk paths-ignore untuk handoff.txt.

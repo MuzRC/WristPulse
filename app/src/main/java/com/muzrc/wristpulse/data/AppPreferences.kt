@@ -45,11 +45,29 @@ class AppPreferences(context: Context) {
         prefs.edit().putString(KEY_TARGET_NAME, name.trim()).apply()
     }
 
+    fun isKeepAliveEnabled(): Boolean {
+        return prefs.getBoolean(KEY_KEEP_ALIVE, true)
+    }
+
+    fun setKeepAliveEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_KEEP_ALIVE, enabled).apply()
+    }
+
+    fun isRemoteBroadcastEnabled(): Boolean {
+        return prefs.getBoolean(KEY_REMOTE_BROADCAST, false)
+    }
+
+    fun setRemoteBroadcastEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_REMOTE_BROADCAST, enabled).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "wristpulse_prefs"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_TARGET_MAC = "target_mac"
         private const val KEY_TARGET_NAME = "target_name"
+        private const val KEY_KEEP_ALIVE = "keep_alive_service"
+        private const val KEY_REMOTE_BROADCAST = "remote_broadcast_enabled"
     }
 }

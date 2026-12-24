@@ -14,9 +14,11 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.muzrc.wristpulse.data.AppPreferences
 import com.muzrc.wristpulse.model.BleLogEntry
 import com.muzrc.wristpulse.model.ConnectionState
 import com.muzrc.wristpulse.model.GattServiceInfo
@@ -37,7 +39,10 @@ import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 
-class BleManager(private val context: Context) {
+class BleManager(
+    private val context: Context,
+    private val prefs: AppPreferences
+) {
 
     private val bluetoothManager =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -48,6 +53,7 @@ class BleManager(private val context: Context) {
     private var bluetoothGatt: BluetoothGatt? = null
     private var rssiJob: Job? = null
     private var scanTimeoutJob: Job? = null
+    private var currentConnectedMac: String? = null
 
     private val operationQueue = ArrayDeque<() -> Unit>()
     private var isOperationInProgress = false
@@ -61,6 +67,12 @@ class BleManager(private val context: Context) {
 
     private val _rssi = MutableStateFlow<Int?>(null)
     val rssi: StateFlow<Int?> = _rssi.asStateFlow()
+
+    private val _gloryChannelReady = MutableStateFlow(false)
+    val gloryChannelReady: StateFlow<Boolean> = _gloryChannelReady.asStateFlow()
+
+    private val _lastRxHex = MutableStateFlow<String?>(null)
+    val lastRxHex: StateFlow<String?> = _lastRxHex.asStateFlow()
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
@@ -117,10 +129,12 @@ class BleManager(private val context: Context) {
 
         try {
             val device = adapter.getRemoteDevice(normalizedMac)
+            currentConnectedMac = normalizedMac
             _connectionState.value = ConnectionState.CONNECTING
             _discoveredServices.value = emptyList()
             _batteryLevel.value = null
             _rssi.value = null
+            _gloryChannelReady.value = false
             appendLog("GATT", "Connecting to $normalizedMac ...")
 
             bluetoothGatt = device.connectGatt(
@@ -167,6 +181,47 @@ class BleManager(private val context: Context) {
             }
         }
         gatt.readRemoteRssi()
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    fun writeGloryFitCommand(payload: ByteArray, label: String = "TX 33F1"): Boolean {
+        if (!hasBlePermissions()) {
+            appendLog("PERM", "BLE permission missing for write.", isError = true)
+            return false
+        }
+        val gatt = bluetoothGatt
+        if (gatt == null || _connectionState.value != ConnectionState.CONNECTED) {
+            appendLog("TX", "Watch is not connected.", isError = true)
+            return false
+        }
+        val gfService = gatt.getService(BleConstants.GLORYFIT_SERVICE_UUID)
+        val txChar = gfService?.getCharacteristic(BleConstants.GLORYFIT_TX_WRITE_UUID)
+        if (txChar == null) {
+            appendLog("TX", "GloryFit TX 0x33F1 not available.", isError = true)
+            return false
+        }
+
+        val hexText = GloryFitProtocol.toHexString(payload)
+        enqueueOperation {
+            appendLog(label, hexText)
+            val initiated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                gatt.writeCharacteristic(
+                    txChar,
+                    payload,
+                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                ) == BluetoothGatt.GATT_SUCCESS
+            } else {
+                txChar.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                txChar.value = payload
+                gatt.writeCharacteristic(txChar)
+            }
+            if (!initiated) {
+                appendLog("TX", "Write initiation failed on 0x33F1.", isError = true)
+                finishOperation()
+            }
+        }
+        return true
     }
 
     @SuppressLint("MissingPermission")
@@ -256,12 +311,7 @@ class BleManager(private val context: Context) {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 appendLog("GATT", "Connection error (status=$status). Cleaning up.", isError = true)
-                stopRssiPolling()
-                clearQueue()
-                _connectionState.value = ConnectionState.DISCONNECTED
-                _batteryLevel.value = null
-                _rssi.value = null
-                closeGattInternal()
+                handleDisconnectedState()
                 return
             }
 
@@ -274,12 +324,7 @@ class BleManager(private val context: Context) {
 
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     appendLog("GATT", "Disconnected from watch.")
-                    stopRssiPolling()
-                    clearQueue()
-                    _connectionState.value = ConnectionState.DISCONNECTED
-                    _batteryLevel.value = null
-                    _rssi.value = null
-                    closeGattInternal()
+                    handleDisconnectedState()
                 }
             }
         }
@@ -301,7 +346,7 @@ class BleManager(private val context: Context) {
             _discoveredServices.value = services
             appendLog("GATT", "Discovered ${services.size} services.")
 
-            // Read & Subscribe Battery Service (0x180F -> 0x2A19)
+            // 1. Read & Subscribe Battery Service (0x180F -> 0x2A19)
             val batteryService = gatt.getService(BleConstants.BATTERY_SERVICE_UUID)
             val batteryChar = batteryService?.getCharacteristic(BleConstants.BATTERY_LEVEL_CHAR_UUID)
             if (batteryChar != null) {
@@ -320,16 +365,24 @@ class BleManager(private val context: Context) {
                 appendLog("BAT", "Battery Service 0x180F not found.", isError = true)
             }
 
-            // Verify GloryFit channel presence (ready for Phase 2)
+            // 2. Enable GloryFit RX Notifications (0x55FF -> 0x33F2)
             val gfService = gatt.getService(BleConstants.GLORYFIT_SERVICE_UUID)
-            if (gfService != null) {
-                appendLog("GLORY", "GloryFit Service 0x55FF detected (TX=0x33F1, RX=0x33F2).")
+            val txChar = gfService?.getCharacteristic(BleConstants.GLORYFIT_TX_WRITE_UUID)
+            val rxChar = gfService?.getCharacteristic(BleConstants.GLORYFIT_RX_NOTIFY_UUID)
+            if (txChar != null && rxChar != null) {
+                enqueueOperation {
+                    enableNotificationInternal(gatt, rxChar, "GloryFit RX 0x33F2")
+                }
+                _gloryChannelReady.value = true
+                appendLog("GLORY", "GloryFit TX (0x33F1) & RX (0x33F2) ready.")
+            } else {
+                _gloryChannelReady.value = false
+                appendLog("GLORY", "GloryFit 0x55FF channel not found.", isError = true)
             }
 
             startRssiPolling()
         }
 
-        // API 33+
         override fun onCharacteristicRead(
             gatt: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic,
@@ -339,7 +392,6 @@ class BleManager(private val context: Context) {
             handleCharacteristicRead(characteristic, value, status)
         }
 
-        // API < 33 fallback
         @Suppress("DEPRECATION")
         override fun onCharacteristicRead(
             gatt: BluetoothGatt,
@@ -351,7 +403,20 @@ class BleManager(private val context: Context) {
             }
         }
 
-        // API 33+
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) {
+            val shortUuid = characteristic.uuid.toString().substring(4, 8).uppercase()
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                appendLog("TX OK", "Write confirmed on 0x$shortUuid")
+            } else {
+                appendLog("TX ERR", "Write failed on 0x$shortUuid (status=$status)", isError = true)
+            }
+            finishOperation()
+        }
+
         override fun onCharacteristicChanged(
             gatt: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic,
@@ -360,7 +425,6 @@ class BleManager(private val context: Context) {
             handleCharacteristicChanged(characteristic, value)
         }
 
-        // API < 33 fallback
         @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(
             gatt: BluetoothGatt,
@@ -376,10 +440,11 @@ class BleManager(private val context: Context) {
             descriptor: BluetoothGattDescriptor,
             status: Int
         ) {
+            val shortUuid = descriptor.characteristic.uuid.toString().substring(4, 8).uppercase()
             if (status == BluetoothGatt.GATT_SUCCESS) {
-                appendLog("DESC", "Notifications enabled on ${descriptor.characteristic.uuid.toString().substring(4, 8).uppercase()}.")
+                appendLog("DESC", "Notifications enabled on 0x$shortUuid.")
             } else {
-                appendLog("DESC", "Descriptor write failed (status=$status).", isError = true)
+                appendLog("DESC", "Descriptor write failed on 0x$shortUuid (status=$status).", isError = true)
             }
             finishOperation()
         }
@@ -389,6 +454,16 @@ class BleManager(private val context: Context) {
                 _rssi.value = rssi
             }
         }
+    }
+
+    private fun handleDisconnectedState() {
+        stopRssiPolling()
+        clearQueue()
+        _connectionState.value = ConnectionState.DISCONNECTED
+        _batteryLevel.value = null
+        _rssi.value = null
+        _gloryChannelReady.value = false
+        closeGattInternal()
     }
 
     private fun handleCharacteristicRead(
@@ -402,7 +477,7 @@ class BleManager(private val context: Context) {
                 _batteryLevel.value = level
                 appendLog("BAT", "Battery Level: $level%")
             } else {
-                appendLog("READ", "${characteristic.uuid}: ${value.toHexString()}")
+                appendLog("READ", "${characteristic.uuid}: ${GloryFitProtocol.toHexString(value)}")
             }
         } else {
             appendLog("READ", "Read failed (status=$status)", isError = true)
@@ -415,12 +490,38 @@ class BleManager(private val context: Context) {
         value: ByteArray
     ) {
         if (value.isEmpty()) return
-        if (characteristic.uuid == BleConstants.BATTERY_LEVEL_CHAR_UUID) {
-            val level = value[0].toInt() and 0xFF
-            _batteryLevel.value = level
-            appendLog("BAT", "Battery Notify: $level%")
-        } else {
-            appendLog("RX", "${characteristic.uuid.toString().substring(4, 8).uppercase()}: ${value.toHexString()}")
+        when (characteristic.uuid) {
+            BleConstants.BATTERY_LEVEL_CHAR_UUID -> {
+                val level = value[0].toInt() and 0xFF
+                _batteryLevel.value = level
+                appendLog("BAT", "Battery Notify: $level%")
+            }
+
+            BleConstants.GLORYFIT_RX_NOTIFY_UUID -> {
+                val hex = GloryFitProtocol.toHexString(value)
+                _lastRxHex.value = hex
+                appendLog("RX 33F2", hex)
+                if (prefs.isRemoteBroadcastEnabled()) {
+                    sendAutomationBroadcast(hex)
+                }
+            }
+
+            else -> {
+                val shortUuid = characteristic.uuid.toString().substring(4, 8).uppercase()
+                appendLog("RX $shortUuid", GloryFitProtocol.toHexString(value))
+            }
+        }
+    }
+
+    private fun sendAutomationBroadcast(hexPayload: String) {
+        try {
+            val intent = Intent(GloryFitProtocol.ACTION_WATCH_RX_EVENT).apply {
+                putExtra(GloryFitProtocol.EXTRA_HEX_PAYLOAD, hexPayload)
+                putExtra(GloryFitProtocol.EXTRA_WATCH_MAC, currentConnectedMac ?: prefs.getTargetMac())
+            }
+            context.sendBroadcast(intent)
+        } catch (e: Exception) {
+            appendLog("AUTO", "Broadcast error: ${e.message}", isError = true)
         }
     }
 
@@ -513,10 +614,7 @@ class BleManager(private val context: Context) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         val entry = BleLogEntry(timestamp = time, tag = tag, message = message, isError = isError)
         _logs.update { current ->
-            (listOf(entry) + current).take(120)
+            (listOf(entry) + current).take(150)
         }
     }
-
-    private fun ByteArray.toHexString(): String =
-        joinToString("-") { "%02X".format(it) }
 }

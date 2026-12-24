@@ -16,8 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -26,14 +28,20 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.muzrc.wristpulse.ble.GloryFitProtocol
 import com.muzrc.wristpulse.i18n.AppStrings
 import com.muzrc.wristpulse.model.BleLogEntry
 import com.muzrc.wristpulse.model.ScannedDevice
@@ -45,12 +53,17 @@ import com.muzrc.wristpulse.ui.theme.ErrorRed
 fun BleLabScreen(
     strings: AppStrings,
     isScanning: Boolean,
+    isChannelReady: Boolean,
     scannedDevices: List<ScannedDevice>,
     logs: List<BleLogEntry>,
     onToggleScan: () -> Unit,
     onSelectDevice: (ScannedDevice) -> Unit,
+    onSendHex: (String) -> Boolean,
     onClearLogs: () -> Unit
 ) {
+    var hexInput by rememberSaveable { mutableStateOf("") }
+    var hexError by rememberSaveable { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -63,6 +76,99 @@ fun BleLabScreen(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
+        }
+
+        // Manual Hex Sender Card (0x33F1)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Terminal, contentDescription = null, tint = CyanSecondary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.hexConsoleTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = strings.hexConsoleDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = hexInput,
+                        onValueChange = {
+                            hexInput = it.uppercase()
+                            hexError = false
+                        },
+                        label = { Text(strings.hexInputLabel) },
+                        singleLine = true,
+                        isError = hexError,
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                    )
+
+                    if (hexError) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = strings.hexInvalidError,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ErrorRed
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AssistChip(
+                            onClick = {
+                                hexInput = GloryFitProtocol.toHexString(GloryFitProtocol.buildFindWatchPacket())
+                                hexError = false
+                            },
+                            label = { Text(strings.presetFindWatch) }
+                        )
+                        AssistChip(
+                            onClick = {
+                                hexInput = GloryFitProtocol.toHexString(GloryFitProtocol.buildSyncTimePacket())
+                                hexError = false
+                            },
+                            label = { Text(strings.presetSyncTime) }
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Button(
+                            onClick = {
+                                val ok = onSendHex(hexInput)
+                                hexError = !ok && GloryFitProtocol.parseHexString(hexInput) == null
+                            },
+                            enabled = isChannelReady && hexInput.isNotBlank(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = CyanSecondary)
+                        ) {
+                            Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.hexSendBtn)
+                        }
+                    }
+                }
+            }
         }
 
         // BLE Scanner Card
@@ -137,33 +243,6 @@ fun BleLabScreen(
             }
         }
 
-        // Hex Console Placeholder (Phase 2)
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Terminal, contentDescription = null, tint = CyanSecondary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = strings.hexConsoleTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = strings.hexConsoleDesc,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
         // Live Log Header
         item {
             Row(
@@ -203,11 +282,17 @@ fun BleLabScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val tagColor = when {
+                            log.isError -> ErrorRed
+                            log.tag.startsWith("RX") -> EmeraldPrimary
+                            log.tag.startsWith("TX") -> CyanSecondary
+                            else -> CyanSecondary
+                        }
                         Text(
                             text = "${log.timestamp} [${log.tag}] ",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
-                            color = if (log.isError) ErrorRed else CyanSecondary
+                            color = tagColor
                         )
                         Text(
                             text = log.message,

@@ -6,21 +6,24 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
+import com.muzrc.wristpulse.WristPulseApplication
 import com.muzrc.wristpulse.ble.BleManager
-import com.muzrc.wristpulse.data.AppPreferences
+import com.muzrc.wristpulse.ble.GloryFitProtocol
 import com.muzrc.wristpulse.model.AppLanguage
 import com.muzrc.wristpulse.model.AppThemeMode
 import com.muzrc.wristpulse.model.BottomTab
 import com.muzrc.wristpulse.model.PermissionStatus
 import com.muzrc.wristpulse.model.ScannedDevice
+import com.muzrc.wristpulse.service.BleForegroundService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class WristPulseViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val prefs = AppPreferences(application)
-    val bleManager = BleManager(application)
+    private val app = application as WristPulseApplication
+    private val prefs = app.appPreferences
+    val bleManager: BleManager = app.bleManager
 
     private val _selectedTab = MutableStateFlow(BottomTab.DASHBOARD)
     val selectedTab: StateFlow<BottomTab> = _selectedTab.asStateFlow()
@@ -36,6 +39,12 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _targetName = MutableStateFlow(prefs.getTargetName())
     val targetName: StateFlow<String> = _targetName.asStateFlow()
+
+    private val _keepAliveEnabled = MutableStateFlow(prefs.isKeepAliveEnabled())
+    val keepAliveEnabled: StateFlow<Boolean> = _keepAliveEnabled.asStateFlow()
+
+    private val _remoteBroadcastEnabled = MutableStateFlow(prefs.isRemoteBroadcastEnabled())
+    val remoteBroadcastEnabled: StateFlow<Boolean> = _remoteBroadcastEnabled.asStateFlow()
 
     private val _permissionStatus = MutableStateFlow(checkPermissionsNow())
     val permissionStatus: StateFlow<PermissionStatus> = _permissionStatus.asStateFlow()
@@ -57,22 +66,45 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
         _themeMode.value = mode
     }
 
+    fun setKeepAliveEnabled(enabled: Boolean) {
+        prefs.setKeepAliveEnabled(enabled)
+        _keepAliveEnabled.value = enabled
+        if (enabled) {
+            if (bleManager.hasBlePermissions()) {
+                BleForegroundService.start(app)
+            }
+        } else {
+            BleForegroundService.stop(app)
+        }
+    }
+
+    fun setRemoteBroadcastEnabled(enabled: Boolean) {
+        prefs.setRemoteBroadcastEnabled(enabled)
+        _remoteBroadcastEnabled.value = enabled
+    }
+
     fun selectScannedDevice(device: ScannedDevice) {
         prefs.setTargetMac(device.address)
         prefs.setTargetName(device.name)
         _targetMac.value = device.address
         _targetName.value = device.name
         bleManager.stopScan()
-        bleManager.connect(device.address)
+        connectTargetWatch()
     }
 
     fun connectTargetWatch() {
         refreshSystemStatus()
+        if (_keepAliveEnabled.value && bleManager.hasBlePermissions()) {
+            BleForegroundService.start(app)
+        }
         bleManager.connect(_targetMac.value)
     }
 
     fun disconnectWatch() {
         bleManager.disconnect()
+        if (!_keepAliveEnabled.value) {
+            BleForegroundService.stop(app)
+        }
     }
 
     fun refreshReadings() {
@@ -89,32 +121,41 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun sendFindWatchCommand() {
+        val packet = GloryFitProtocol.buildFindWatchPacket()
+        bleManager.writeGloryFitCommand(packet, "TX FIND")
+    }
+
+    fun sendSyncTimeCommand() {
+        val packet = GloryFitProtocol.buildSyncTimePacket()
+        bleManager.writeGloryFitCommand(packet, "TX TIME")
+    }
+
+    fun sendRawHexCommand(hexInput: String): Boolean {
+        val bytes = GloryFitProtocol.parseHexString(hexInput) ?: return false
+        return bleManager.writeGloryFitCommand(bytes, "TX HEX")
+    }
+
     fun refreshSystemStatus() {
         _permissionStatus.value = checkPermissionsNow()
         _isBluetoothEnabled.value = bleManager.isBluetoothEnabled()
     }
 
     private fun checkPermissionsNow(): PermissionStatus {
-        val ctx = getApplication<Application>()
         val bleOk = bleManager.hasBlePermissions()
         val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
-                ctx,
+                app,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
         } else {
             true
         }
-        val installOk = ctx.packageManager.canRequestPackageInstalls()
+        val installOk = app.packageManager.canRequestPackageInstalls()
         return PermissionStatus(
             bleGranted = bleOk,
             notificationsGranted = notifOk,
             installPackagesGranted = installOk
         )
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        bleManager.release()
     }
 }
