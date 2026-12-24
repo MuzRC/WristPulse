@@ -47,7 +47,8 @@ data class BleLogEntry(
 data class PermissionStatus(
     val bleGranted: Boolean,
     val notificationsGranted: Boolean,
-    val installPackagesGranted: Boolean
+    val installPackagesGranted: Boolean,
+    val batteryOptimizationIgnored: Boolean = false
 )
 
 data class HealthSnapshot(

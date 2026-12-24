@@ -1,8 +1,12 @@
 package com.muzrc.wristpulse
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -53,7 +57,8 @@ class MainActivity : ComponentActivity() {
             WristPulseApp(
                 viewModel = viewModel,
                 onOpenInstallSettings = { ApkInstaller.openInstallPermissionSettings(this) },
-                onOpenNotifAccessSettings = { WatchNotificationListenerService.openAccessSettings(this) }
+                onOpenNotifAccessSettings = { WatchNotificationListenerService.openAccessSettings(this) },
+                onOpenBatteryOptSettings = { openBatteryOptimizationSettings() }
             )
         }
     }
@@ -62,6 +67,22 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshSystemStatus()
     }
+
+    @SuppressLint("BatteryLife")
+    private fun openBatteryOptimizationSettings() {
+        try {
+            val directIntent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(directIntent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,11 +90,13 @@ class MainActivity : ComponentActivity() {
 private fun WristPulseApp(
     viewModel: WristPulseViewModel,
     onOpenInstallSettings: () -> Unit,
-    onOpenNotifAccessSettings: () -> Unit
+    onOpenNotifAccessSettings: () -> Unit,
+    onOpenBatteryOptSettings: () -> Unit
 ) {
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val language by viewModel.language.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val dailyStepGoal by viewModel.dailyStepGoal.collectAsStateWithLifecycle()
     val targetName by viewModel.targetName.collectAsStateWithLifecycle()
     val targetMac by viewModel.targetMac.collectAsStateWithLifecycle()
     val keepAliveEnabled by viewModel.keepAliveEnabled.collectAsStateWithLifecycle()
@@ -193,6 +216,7 @@ private fun WristPulseApp(
                         rssi = rssi,
                         healthSnapshot = healthSnapshot,
                         healthHistory = healthHistory,
+                        dailyStepGoal = dailyStepGoal,
                         isSyncingHealth = isSyncingHealth,
                         isBluetoothEnabled = isBluetoothEnabled,
                         blePermissionGranted = permissionStatus.bleGranted,
@@ -255,13 +279,16 @@ private fun WristPulseApp(
                         discoveredServices = discoveredServices,
                         language = language,
                         themeMode = themeMode,
+                        dailyStepGoal = dailyStepGoal,
                         permissionStatus = permissionStatus,
                         updateState = updateState,
                         cachedApkPath = cachedApkPath,
                         onLanguageChange = { viewModel.setLanguage(it) },
                         onThemeModeChange = { viewModel.setThemeMode(it) },
+                        onDailyStepGoalChange = { viewModel.setDailyStepGoal(it) },
                         onRequestPermissions = { requestRequiredPermissions() },
                         onOpenInstallSettings = onOpenInstallSettings,
+                        onOpenBatteryOptSettings = onOpenBatteryOptSettings,
                         onCheckUpdate = { viewModel.checkForUpdates() },
                         onStartDownload = { viewModel.startApkDownload(it) },
                         onCancelDownload = { viewModel.cancelApkDownload() },

@@ -82,6 +82,7 @@ fun DashboardScreen(
     rssi: Int?,
     healthSnapshot: HealthSnapshot,
     healthHistory: List<HealthSnapshot>,
+    dailyStepGoal: Int,
     isSyncingHealth: Boolean,
     isBluetoothEnabled: Boolean,
     blePermissionGranted: Boolean,
@@ -384,21 +385,35 @@ fun DashboardScreen(
             }
         }
 
-        // 2x2 Health Metric Grid (Steps, Heart Rate, SpO2, Sleep)
+        // 2x2 Health Metric Grid (Steps with Goal Progress, Heart Rate, SpO2, Sleep)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val stepsText = healthSnapshot.steps?.let {
-                NumberFormat.getIntegerInstance(Locale.US).format(it)
-            } ?: "--"
+            val numberFmt = NumberFormat.getIntegerInstance(Locale.US)
+            val currentSteps = healthSnapshot.steps
+            val stepsText = currentSteps?.let { numberFmt.format(it) } ?: "--"
+            val safeGoal = dailyStepGoal.coerceAtLeast(1)
+            val goalPct = if (currentSteps != null) {
+                ((currentSteps * 100) / safeGoal).coerceAtMost(999)
+            } else {
+                0
+            }
+            val goalFraction = if (currentSteps != null) {
+                (currentSteps.toFloat() / safeGoal.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val stepsSub = "${strings.stepGoalShortPrefix}: ${numberFmt.format(safeGoal)} ($goalPct%)"
+
             HealthMetricCard(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Default.DirectionsWalk,
                 iconTint = EmeraldPrimary,
                 title = strings.steps,
                 value = stepsText,
-                subtitle = strings.stepsUnit
+                subtitle = stepsSub,
+                progress = goalFraction
             )
 
             val hrText = healthSnapshot.heartRateBpm?.toString() ?: "--"
@@ -665,7 +680,8 @@ private fun HealthMetricCard(
     iconTint: Color,
     title: String,
     value: String,
-    subtitle: String
+    subtitle: String,
+    progress: Float? = null
 ) {
     Card(
         modifier = modifier,
@@ -693,7 +709,19 @@ private fun HealthMetricCard(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            if (progress != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = iconTint,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,

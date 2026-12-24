@@ -137,6 +137,15 @@ class AppPreferences(context: Context) {
         prefs.edit().putString(KEY_LAST_AUTO_TIME_SYNC_DATE, dateKey).apply()
     }
 
+    // Phase 6: Daily Step Goal
+    fun getDailyStepGoal(): Int {
+        return prefs.getInt(KEY_DAILY_STEP_GOAL, 8_000).coerceIn(1_000, 50_000)
+    }
+
+    fun setDailyStepGoal(goal: Int) {
+        prefs.edit().putInt(KEY_DAILY_STEP_GOAL, goal.coerceIn(1_000, 50_000)).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "wristpulse_prefs"
         private const val KEY_LANGUAGE = "language"
@@ -154,5 +163,6 @@ class AppPreferences(context: Context) {
         private const val KEY_AUTO_SYNC_INTERVAL_MIN = "auto_sync_interval_min"
         private const val KEY_AUTO_SYNC_TIME_DAILY = "auto_sync_time_daily"
         private const val KEY_LAST_AUTO_TIME_SYNC_DATE = "last_auto_time_sync_date"
+        private const val KEY_DAILY_STEP_GOAL = "daily_step_goal"
     }
 }

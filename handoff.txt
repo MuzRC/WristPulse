@@ -57,7 +57,7 @@ AMARAN KERAS:
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 5)
+2. STRUKTUR DIREKTORI SEMASA (FASA 6)
 ------------------------------------------------------------
 WristPulse/
 ├── .github/
@@ -134,32 +134,30 @@ WristPulse/
 - FASA 4B: WatchNotificationListenerService.kt (tapis WhatsApp ikut kata kunci), pemantau bateri rendah & suhu telefon tinggi dalam BleForegroundService.kt, dispatchSmartAlert(), dan panel penuh Notifikasi Pintar di ControlScreen.kt.
 - FASA 4C.1: Paparan sejarah kesihatan 7 hari pada DashboardScreen.kt & penapis tarikh langkah B2FA.
 - FASA 4C.2: Segerak Kesihatan Berjujukan (Sequential Sync State Machine) dalam BleManager.kt & simpanan sejarah berbilang hari mengikut tarikh sebenar dalam HealthDatabaseHelper.kt.
-- FASA 5:
-  * Tambah Auto-Reconnect BLE (backoff selamat 5s hingga 60s, maksimum 8 cubaan, berhenti jika putus manual) dalam BleManager.kt.
-  * Tambah Auto-Sync Masa Harian (A3) sekali sehari sejurus sambungan berjaya.
-  * Tambah Auto-Sync Kesihatan Berkala (Mati / 30m / 1j / 2j) yang boleh dipilih dalam kad Automasi Harian di ControlScreen.kt.
-  * Tambah butang Eksport .csv pada kad Sejarah Kesihatan di DashboardScreen.kt untuk mengeksport semua rekod SQLite ke folder Download (MediaStore.Downloads).
+- FASA 5: Auto-Reconnect BLE (backoff selamat), Auto-Sync Masa Harian (A3), Auto-Sync Kesihatan Berkala (Mati/30m/1j/2j), & eksport sejarah kesihatan (.csv) ke folder Download.
+- FASA 6:
+  * Tambah tetapan Sasaran Langkah Harian (6,000 / 8,000 / 10,000 / 12,000) dalam AppPreferences.kt & SettingsScreen.kt bersama bar kemajuan serta peratusan pencapaian pada kad Langkah di DashboardScreen.kt.
+  * Tambah izin REQUEST_IGNORE_BATTERY_OPTIMIZATIONS dalam AndroidManifest.xml, semakan status pengecualian bateri (isIgnoringBatteryOptimizations) dalam WristPulseViewModel.kt & PermissionStatus, serta pintasan terus ke Pengoptimuman Bateri di SettingsScreen.kt dan MainActivity.kt.
 
 [SEDANG DILAKSANAKAN]
-- Ujian kegunaan harian Fasa 5 pada jam AOLON GTR ULTRA (Auto-Reconnect, Auto-Sync berkala, Auto-Sync Masa A3, dan eksport CSV).
+- Ujian lapangan penuh Fasa 6 (sasaran langkah harian, pengecualian bateri Android 13, Auto-Reconnect, Auto-Sync, & eksport CSV).
 
 [DALAM PERANCANGAN]
 - FASA 4C.3 (Bila btsnoop_hci.log sedia): Gantikan rangka 08 (Find Watch) & C2 (WhatsApp) dengan bait hex rasmi daripada HCI Snoop Log GloryFit.
-- FASA 6 (Pilihan): Sasaran langkah harian dengan bar kemajuan di DashboardScreen & pintasan Ignore Battery Optimizations di SettingsScreen.
 
 ------------------------------------------------------------
-4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 5)
+4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 6)
 ------------------------------------------------------------
 [DITAMBAH]
 - Tiada
 
 [DIUBAH]
+- app/src/main/AndroidManifest.xml
+- app/src/main/java/com/muzrc/wristpulse/model/AppModels.kt
 - app/src/main/java/com/muzrc/wristpulse/data/AppPreferences.kt
-- app/src/main/java/com/muzrc/wristpulse/data/HealthDatabaseHelper.kt
-- app/src/main/java/com/muzrc/wristpulse/ble/BleManager.kt
 - app/src/main/java/com/muzrc/wristpulse/i18n/AppStrings.kt
-- app/src/main/java/com/muzrc/wristpulse/ui/screens/ControlScreen.kt
 - app/src/main/java/com/muzrc/wristpulse/ui/screens/DashboardScreen.kt
+- app/src/main/java/com/muzrc/wristpulse/ui/screens/SettingsScreen.kt
 - app/src/main/java/com/muzrc/wristpulse/viewmodel/WristPulseViewModel.kt
 - app/src/main/java/com/muzrc/wristpulse/MainActivity.kt
 - handoff.txt

@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.InstallMobile
@@ -51,6 +52,7 @@ import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
 import com.muzrc.wristpulse.ui.theme.ErrorRed
 import com.muzrc.wristpulse.updater.UpdateInfo
 import com.muzrc.wristpulse.updater.UpdateState
+import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
@@ -61,13 +63,16 @@ fun SettingsScreen(
     discoveredServices: List<GattServiceInfo>,
     language: AppLanguage,
     themeMode: AppThemeMode,
+    dailyStepGoal: Int,
     permissionStatus: PermissionStatus,
     updateState: UpdateState,
     cachedApkPath: String?,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
+    onDailyStepGoalChange: (Int) -> Unit,
     onRequestPermissions: () -> Unit,
     onOpenInstallSettings: () -> Unit,
+    onOpenBatteryOptSettings: () -> Unit,
     onCheckUpdate: () -> Unit,
     onStartDownload: (UpdateInfo) -> Unit,
     onCancelDownload: () -> Unit,
@@ -86,7 +91,7 @@ fun SettingsScreen(
             fontWeight = FontWeight.Bold
         )
 
-        // In-App Updater Card (Active in Phase 3)
+        // In-App Updater Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -315,6 +320,43 @@ fun SettingsScreen(
             }
         }
 
+        // Daily Step Goal Card (Phase 6)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.DirectionsWalk, contentDescription = null, tint = EmeraldPrimary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.stepGoalTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = strings.stepGoalDesc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val numberFmt = NumberFormat.getIntegerInstance(Locale.US)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(6_000, 8_000, 10_000, 12_000).forEach { goal ->
+                        FilterChip(
+                            selected = dailyStepGoal == goal,
+                            onClick = { onDailyStepGoalChange(goal) },
+                            label = { Text(numberFmt.format(goal)) }
+                        )
+                    }
+                }
+            }
+        }
+
         // Language & Theme
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -364,7 +406,7 @@ fun SettingsScreen(
             }
         }
 
-        // Permissions Check Card
+        // Permissions & Background Stability Check Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -379,6 +421,7 @@ fun SettingsScreen(
                 PermissionRow(strings.permBle, permissionStatus.bleGranted, strings)
                 PermissionRow(strings.permNotif, permissionStatus.notificationsGranted, strings)
                 PermissionRow(strings.permInstall, permissionStatus.installPackagesGranted, strings)
+                PermissionRow(strings.permBatteryOpt, permissionStatus.batteryOptimizationIgnored, strings)
 
                 Spacer(modifier = Modifier.height(4.dp))
                 Button(
@@ -387,6 +430,13 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(strings.requestBlePerm)
+                }
+                OutlinedButton(
+                    onClick = onOpenBatteryOptSettings,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(strings.openBatteryOptSettings)
                 }
                 OutlinedButton(
                     onClick = onOpenInstallSettings,

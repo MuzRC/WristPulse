@@ -2,8 +2,10 @@ package com.muzrc.wristpulse.viewmodel
 
 import android.Manifest
 import android.app.Application
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import com.muzrc.wristpulse.WristPulseApplication
@@ -39,6 +41,9 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _themeMode = MutableStateFlow(prefs.getThemeMode())
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
+
+    private val _dailyStepGoal = MutableStateFlow(prefs.getDailyStepGoal())
+    val dailyStepGoal: StateFlow<Int> = _dailyStepGoal.asStateFlow()
 
     private val _targetMac = MutableStateFlow(prefs.getTargetMac())
     val targetMac: StateFlow<String> = _targetMac.asStateFlow()
@@ -98,6 +103,11 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
     fun setThemeMode(mode: AppThemeMode) {
         prefs.setThemeMode(mode)
         _themeMode.value = mode
+    }
+
+    fun setDailyStepGoal(goal: Int) {
+        prefs.setDailyStepGoal(goal)
+        _dailyStepGoal.value = prefs.getDailyStepGoal()
     }
 
     fun setKeepAliveEnabled(enabled: Boolean) {
@@ -273,10 +283,14 @@ class WristPulseViewModel(application: Application) : AndroidViewModel(applicati
             true
         }
         val installOk = ApkInstaller.canInstallPackages(app)
+        val pm = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val batteryExempt = pm?.isIgnoringBatteryOptimizations(app.packageName) == true
+
         return PermissionStatus(
             bleGranted = bleOk,
             notificationsGranted = notifOk,
-            installPackagesGranted = installOk
+            installPackagesGranted = installOk,
+            batteryOptimizationIgnored = batteryExempt
         )
     }
 }
