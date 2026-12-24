@@ -1,6 +1,6 @@
 {
-  "latestVersion": "1.0.12",
-  "versionCode": 12,
-  "releaseNotes": "- Kini anda boleh menyalin dan mengeksport log sambungan peranti ke dalam bentuk fail teks dengan lebih mudah.",
-  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.12/WristPulse-v1.0.12-signed.apk"
+  "latestVersion": "1.0.14",
+  "versionCode": 14,
+  "releaseNotes": "- Menambah sokongan notifikasi WhatsApp supaya anda tidak terlepas mesej penting pada jam tangan.\n- Membawa masuk amaran status bateri dan suhu telefon terus ke pergelangan tangan anda.\n- Menambah panel kawalan baharu untuk akses tetapan yang lebih pantas dan mudah.",
+  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.14/WristPulse-v1.0.14-signed.apk"
 }
