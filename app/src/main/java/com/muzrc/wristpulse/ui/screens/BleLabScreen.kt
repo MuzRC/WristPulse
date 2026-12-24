@@ -1,5 +1,13 @@
 package com.muzrc.wristpulse.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +23,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothSearching
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
@@ -38,9 +48,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.muzrc.wristpulse.BuildConfig
 import com.muzrc.wristpulse.ble.GloryFitProtocol
 import com.muzrc.wristpulse.i18n.AppStrings
 import com.muzrc.wristpulse.model.BleLogEntry
@@ -48,6 +60,10 @@ import com.muzrc.wristpulse.model.ScannedDevice
 import com.muzrc.wristpulse.ui.theme.CyanSecondary
 import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
 import com.muzrc.wristpulse.ui.theme.ErrorRed
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun BleLabScreen(
@@ -61,6 +77,7 @@ fun BleLabScreen(
     onSendHex: (String) -> Boolean,
     onClearLogs: () -> Unit
 ) {
+    val context = LocalContext.current
     var hexInput by rememberSaveable { mutableStateOf("") }
     var hexError by rememberSaveable { mutableStateOf(false) }
 
@@ -243,22 +260,63 @@ fun BleLabScreen(
             }
         }
 
-        // Live Log Header
+        // Live Log Header + Copy / Export / Clear Actions
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = strings.liveLog,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
-                TextButton(onClick = onClearLogs) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(strings.clearLog)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val formatted = formatBleLogsForExport(logs)
+                            val clipboard =
+                                context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("WristPulse BLE Log", formatted))
+                            Toast.makeText(context, strings.logCopiedMsg, Toast.LENGTH_SHORT).show()
+                        },
+                        enabled = logs.isNotEmpty(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(strings.copyLog, style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val savedName = exportBleLogsToDownloads(context, logs)
+                            val msg = if (savedName != null) {
+                                "${strings.logExportedMsg} $savedName"
+                            } else {
+                                strings.logExportFailedMsg
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        },
+                        enabled = logs.isNotEmpty(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(strings.exportLog, style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    TextButton(
+                        onClick = onClearLogs,
+                        enabled = logs.isNotEmpty()
+                    ) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(strings.clearLog)
+                    }
                 }
             }
         }
@@ -303,5 +361,58 @@ fun BleLabScreen(
                 }
             }
         }
+    }
+}
+
+private fun formatBleLogsForExport(logs: List<BleLogEntry>): String {
+    val exportedAt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+    val sb = StringBuilder()
+    sb.appendLine("=== WristPulse BLE Log Export ===")
+    sb.appendLine("App Version : v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})")
+    sb.appendLine("Exported At : $exportedAt")
+    sb.appendLine("Entries     : ${logs.size} (chronological order)")
+    sb.appendLine("=================================")
+    // logs in StateFlow are newest-first; reverse for chronological TX -> RX reading
+    logs.asReversed().forEach { entry ->
+        val errMark = if (entry.isError) " [ERR]" else ""
+        sb.appendLine("${entry.timestamp} [${entry.tag}]$errMark ${entry.message}")
+    }
+    return sb.toString()
+}
+
+private fun exportBleLogsToDownloads(context: Context, logs: List<BleLogEntry>): String? {
+    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    val fileName = "WristPulse_BLE_Log_$stamp.txt"
+    val content = formatBleLogsForExport(logs)
+
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return null
+            resolver.openOutputStream(uri)?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: return null
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            fileName
+        } else {
+            val fallbackDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: context.filesDir
+            if (!fallbackDir.exists()) fallbackDir.mkdirs()
+            val outFile = File(fallbackDir, fileName)
+            outFile.writeText(content, Charsets.UTF_8)
+            outFile.absolutePath
+        }
+    } catch (_: Exception) {
+        null
     }
 }

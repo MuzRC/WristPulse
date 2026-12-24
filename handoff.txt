@@ -42,7 +42,7 @@ Arahan Disahkan dari Log Rasmi GloryFit (20261224.log, BLE4 = 0x33F1/0x33F2):
 - Bateri      : TX A2 -> RX A2 XX (cth: A2 3C = 60%)
 - Firmware    : TX A1 -> RX A1 + ASCII (RH281LKQMV008721)
 - Selaras Masa: TX A3 YYYY(BE) MM DD HH mm ss (8 bait, tiada checksum; cth: A307EA0C180E2C2F)
-- Langkah     : TX B2FA -> RX B2 ... hingga B2FD14
+- Langkah     : TX B2FA -> RX B2 ... hingga B2FD14 (sedang dilaras: app papar 5092 vs jam 980)
 - Nadi 24 Jam : TX F7FA YYYY MM DD HH mm -> RX F7 ... hingga F7FDF3
 - SpO2        : TX 34FA -> RX 34FA ...
 - Tidur       : TX 3101 -> RX 3101 ... hingga 3102
@@ -57,7 +57,7 @@ AMARAN KERAS:
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 4A)
+2. STRUKTUR DIREKTORI SEMASA (FASA 4A.1)
 ------------------------------------------------------------
 WristPulse/
 ├── .github/
@@ -83,7 +83,7 @@ WristPulse/
         │   │   └── GloryFitProtocol.kt
         │   ├── data/
         │   │   ├── AppPreferences.kt
-        │   │   └── HealthDatabaseHelper.kt      [BARU - Fasa 4A]
+        │   │   └── HealthDatabaseHelper.kt
         │   ├── i18n/
         │   │   └── AppStrings.kt
         │   ├── model/
@@ -128,35 +128,26 @@ WristPulse/
 - FASA 2: WristPulseApplication.kt, GloryFitProtocol.kt, BleForegroundService.kt, saluran dwi-hala 0x33F1/0x33F2, Konsol Hex manual, pencetus siaran MacroDroid.
 - FASA 3: Sistem In-App Updater (UpdateManager, ApkDownloadService, ApkInstaller, FileProvider) & GitHub Actions workflow.
 - FIX PROTOKOL BATERI & MASA: Bacaan bateri A2, penyelarasan masa 8-bait A3, auto-hantar A2 selepas NOTIFY 0x33F2, penghurai firmware A1.
-- FASA 4A:
-  * Tambah penghurai & arahan kesihatan dalam GloryFitProtocol.kt & BleManager.kt: Langkah (B2FA), Nadi 24 Jam (F7FA), SpO2 (34FA), dan Tidur (3101).
-  * Tambah pangkalan data offline SQLite (HealthDatabaseHelper.kt) untuk menyimpan bacaan harian & versi firmware.
-  * Kemas kini DashboardScreen.kt kepada grid 2x2 (Langkah, Nadi, SpO2, Tidur) dengan butang Segerak Kesihatan & masa segerak terakhir.
-  * Naik taraf In-App Updater (ApkInstaller.kt, ApkDownloadService.kt, MainActivity.kt): muat turun kekal jalan semasa skrin padam (ForegroundService + WakeLock), auto-install satu-kali (one-shot) selepas muat turun selesai, dan kawalan anti-beku (install freeze).
+- FASA 4A: Penghurai & arahan kesihatan (B2FA, F7FA, 34FA, 3101), pangkalan data offline SQLite (HealthDatabaseHelper.kt), DashboardScreen grid 2x2 + butang Segerak Kesihatan, serta naik taraf In-App Updater (muat turun skrin padam + auto-install satu-kali + anti-freeze).
+- FASA 4A.1: Tambah butang Salin Log dan Eksport .txt ke folder Download (MediaStore.Downloads) dalam tab Konsol BLE (BleLabScreen.kt) secara kronologi (TX -> RX) untuk memudahkan penyahpepijatan bait hex.
 
 [SEDANG DILAKSANAKAN]
-- Ujian lapangan Fasa 4A pada jam AOLON GTR ULTRA (sahkan hasil huraian bait B2FA, F7FA, 34FA, 3101 melalui tab Konsol BLE).
+- Eksport log BLE dari tab Konsol BLE selepas Segerak Kesihatan untuk menyemak offset/penapis tarikh B2FA (Langkah: app 5092 vs jam 980) serta sahkan F7FA, 34FA, dan 3101.
 
 [DALAM PERANCANGAN]
+- FASA 4A.2: Laraskan penghurai langkah B2FA (dan metrik kesihatan lain jika perlu) mengikut log BLE eksport sebenar daripada AOLON GTR ULTRA.
 - FASA 4B: Tambah NotificationListenerService (penapis kata kunci WhatsApp & amaran bateri/suhu telefon ke jam).
 - FASA 4C: Tangkap & sahkan kod hex Find Watch/Getar serta format notifikasi WhatsApp daripada log GloryFit (20261224.log), dan tambah graf sejarah kesihatan 7 hari daripada SQLite.
 
 ------------------------------------------------------------
-4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 4A)
+4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 4A.1)
 ------------------------------------------------------------
 [DITAMBAH]
-- app/src/main/java/com/muzrc/wristpulse/data/HealthDatabaseHelper.kt
+- Tiada
 
 [DIUBAH]
-- app/src/main/java/com/muzrc/wristpulse/model/AppModels.kt
-- app/src/main/java/com/muzrc/wristpulse/ble/GloryFitProtocol.kt
-- app/src/main/java/com/muzrc/wristpulse/ble/BleManager.kt
-- app/src/main/java/com/muzrc/wristpulse/updater/ApkInstaller.kt
-- app/src/main/java/com/muzrc/wristpulse/updater/ApkDownloadService.kt
 - app/src/main/java/com/muzrc/wristpulse/i18n/AppStrings.kt
-- app/src/main/java/com/muzrc/wristpulse/ui/screens/DashboardScreen.kt
-- app/src/main/java/com/muzrc/wristpulse/viewmodel/WristPulseViewModel.kt
-- app/src/main/java/com/muzrc/wristpulse/MainActivity.kt
+- app/src/main/java/com/muzrc/wristpulse/ui/screens/BleLabScreen.kt
 - handoff.txt
 
 [DIPADAM]
