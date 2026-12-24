@@ -1,6 +1,6 @@
 {
-  "latestVersion": "1.0.14",
-  "versionCode": 14,
-  "releaseNotes": "- Menambah sokongan notifikasi WhatsApp supaya anda tidak terlepas mesej penting pada jam tangan.\n- Membawa masuk amaran status bateri dan suhu telefon terus ke pergelangan tangan anda.\n- Menambah panel kawalan baharu untuk akses tetapan yang lebih pantas dan mudah.",
-  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.14/WristPulse-v1.0.14-signed.apk"
+  "latestVersion": "1.0.16",
+  "versionCode": 16,
+  "releaseNotes": "- Membolehkan anda melihat sejarah rekod kesihatan untuk tempoh 7 hari yang lalu.\n- Menambah fungsi penapis tarikh yang lebih mudah untuk menyemak data langkah harian anda.",
+  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.16/WristPulse-v1.0.16-signed.apk"
 }
