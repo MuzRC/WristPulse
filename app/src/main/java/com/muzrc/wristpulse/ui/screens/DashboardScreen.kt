@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,13 +58,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muzrc.wristpulse.i18n.AppStrings
 import com.muzrc.wristpulse.model.ConnectionState
 import com.muzrc.wristpulse.model.HealthSnapshot
 import com.muzrc.wristpulse.ui.theme.CyanSecondary
 import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
-import com.muzrc.wristpulse.ui.theme.ErrorRed
 import com.muzrc.wristpulse.ui.theme.WarningAmber
 import java.io.File
 import java.text.NumberFormat
@@ -94,14 +95,13 @@ fun DashboardScreen(
     onRequestPermissions: () -> Unit
 ) {
     val context = LocalContext.current
-    val scrollState = rememberScrollState()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!isBluetoothEnabled) {
             WarningBanner(text = strings.bluetoothOffWarning)
@@ -115,234 +115,231 @@ fun DashboardScreen(
             )
         }
 
-        // Main Watch Status Card
+        // Compact Watch Hero Card (Watch Info + Connect/Disconnect + Battery/Signal Strip)
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Column(modifier = Modifier.padding(18.dp)) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(42.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                .background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Watch,
                                 contentDescription = null,
                                 tint = EmeraldPrimary,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
                                 text = watchName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = watchMac,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
                             )
                             if (!healthSnapshot.firmwareVersion.isNullOrBlank()) {
                                 Text(
                                     text = "${strings.firmwareLabel}: ${healthSnapshot.firmwareVersion}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CyanSecondary
+                                    color = CyanSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
 
-                    if (connectionState == ConnectionState.CONNECTED) {
-                        IconButton(onClick = onRefreshClick) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = strings.btnRefresh,
-                                tint = CyanSecondary
-                            )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (connectionState == ConnectionState.CONNECTED) {
+                            IconButton(
+                                onClick = onRefreshClick,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = strings.btnRefresh,
+                                    tint = CyanSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        if (connectionState == ConnectionState.CONNECTED ||
+                            connectionState == ConnectionState.CONNECTING
+                        ) {
+                            OutlinedButton(
+                                onClick = onDisconnectClick,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.BluetoothDisabled,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(strings.btnDisconnect, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                            }
+                        } else {
+                            Button(
+                                onClick = onConnectClick,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.BluetoothConnected,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    strings.btnConnect,
+                                    maxLines = 1,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                val (statusLabel, statusColor) = when (connectionState) {
-                    ConnectionState.CONNECTED -> strings.connected to EmeraldPrimary
-                    ConnectionState.CONNECTING -> strings.connecting to WarningAmber
-                    ConnectionState.DISCONNECTING -> strings.disconnecting to WarningAmber
-                    ConnectionState.DISCONNECTED -> strings.disconnected to ErrorRed
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(statusColor)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = statusColor,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
+                // Compact Live Telemetry Strip (Battery + Signal)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (connectionState == ConnectionState.CONNECTED ||
-                        connectionState == ConnectionState.CONNECTING
-                    ) {
-                        OutlinedButton(
-                            onClick = onDisconnectClick,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.BluetoothDisabled, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.btnDisconnect)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.BatteryChargingFull,
+                                    contentDescription = null,
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = strings.watchBattery,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = batteryLevel?.let { "$it%" } ?: "--%",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                    } else {
-                        Button(
-                            onClick = onConnectClick,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                        LinearProgressIndicator(
+                            progress = { ((batteryLevel ?: 0).coerceIn(0, 100)) / 100f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = EmeraldPrimary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.BluetoothConnected, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.btnConnect, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.SignalCellularAlt,
+                                    contentDescription = null,
+                                    tint = CyanSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = strings.signalRssi,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = rssi?.let { "$it dBm" } ?: "--",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
+                        val quality = when {
+                            rssi == null -> strings.signalUnknown
+                            rssi >= -65 -> strings.signalStrong
+                            rssi >= -82 -> strings.signalMedium
+                            else -> strings.signalWeak
+                        }
+                        Text(
+                            text = quality,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CyanSecondary,
+                            maxLines = 1
+                        )
                     }
                 }
 
                 if (connectionState == ConnectionState.DISCONNECTED) {
-                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = strings.tapToConnectHint,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
 
-        // Live Telemetry Row (Battery + RSSI)
+        // Health Overview Header + Compact Sync Button
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Card(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.BatteryChargingFull,
-                            contentDescription = null,
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.watchBattery,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = batteryLevel?.let { "$it%" } ?: "--%",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { ((batteryLevel ?: 0).coerceIn(0, 100)) / 100f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = EmeraldPrimary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-                }
-            }
-
-            Card(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.SignalCellularAlt,
-                            contentDescription = null,
-                            tint = CyanSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.signalRssi,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = rssi?.let { "$it dBm" } ?: "--",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    val quality = when {
-                        rssi == null -> strings.signalUnknown
-                        rssi >= -65 -> strings.signalStrong
-                        rssi >= -82 -> strings.signalMedium
-                        else -> strings.signalWeak
-                    }
-                    Text(
-                        text = quality,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CyanSecondary
-                    )
-                }
-            }
-        }
-
-        // Health Overview Header + Sync Button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(
                     text = strings.healthOverview,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontWeight = FontWeight.Bold
                 )
                 val syncTimeLabel = if (healthSnapshot.updatedAtMs > 0L) {
                     val formatted = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
@@ -354,24 +351,33 @@ fun DashboardScreen(
                 Text(
                     text = syncTimeLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
             Button(
                 onClick = onSyncHealthClick,
                 enabled = connectionState == ConnectionState.CONNECTED && gloryChannelReady && !isSyncingHealth,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CyanSecondary)
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CyanSecondary),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 if (isSyncingHealth) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                         strokeWidth = 2.dp,
                         color = Color.Black
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.syncingHealth, color = Color.Black, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.syncingHealth,
+                        color = Color.Black,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
                 } else {
                     Icon(
                         imageVector = Icons.Default.Sync,
@@ -380,15 +386,21 @@ fun DashboardScreen(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.btnSyncHealth, color = Color.Black, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        strings.btnSyncHealth,
+                        color = Color.Black,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
             }
         }
 
-        // 2x2 Health Metric Grid (Steps with Goal Progress, Heart Rate, SpO2, Sleep)
+        // 2x2 Health Metric Grid
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val numberFmt = NumberFormat.getIntegerInstance(Locale.US)
             val currentSteps = healthSnapshot.steps
@@ -404,7 +416,8 @@ fun DashboardScreen(
             } else {
                 0f
             }
-            val stepsSub = "${strings.stepGoalShortPrefix}: ${numberFmt.format(safeGoal)} ($goalPct%)"
+            val goalShort = if (safeGoal % 1000 == 0) "${safeGoal / 1000}K" else numberFmt.format(safeGoal)
+            val stepsSub = "${strings.stepGoalShortPrefix} $goalShort ($goalPct%)"
 
             HealthMetricCard(
                 modifier = Modifier.weight(1f),
@@ -429,7 +442,7 @@ fun DashboardScreen(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val spo2Text = healthSnapshot.spo2Percent?.let { "$it%" } ?: "--%"
             HealthMetricCard(
@@ -438,7 +451,7 @@ fun DashboardScreen(
                 iconTint = CyanSecondary,
                 title = strings.spo2,
                 value = spo2Text,
-                subtitle = "34FA"
+                subtitle = strings.spo2Subtitle
             )
 
             val sleepText = healthSnapshot.sleepMinutes?.let { mins ->
@@ -452,11 +465,11 @@ fun DashboardScreen(
                 iconTint = Color(0xFF818CF8),
                 title = strings.sleep,
                 value = sleepText,
-                subtitle = "3101"
+                subtitle = strings.sleepSubtitle
             )
         }
 
-        // 7-Day Health History Card (SQLite Offline + CSV Export)
+        // 7-Day Health History Card
         HealthHistoryCard(
             strings = strings,
             history = healthHistory,
@@ -493,7 +506,7 @@ private fun HealthHistoryCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -509,28 +522,30 @@ private fun HealthHistoryCard(
                         imageVector = Icons.Default.History,
                         contentDescription = null,
                         tint = EmeraldPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = strings.healthHistoryTitle,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
 
                 OutlinedButton(
                     onClick = onExportCsvClick,
                     enabled = history.isNotEmpty(),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.FileDownload,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(strings.exportCsvBtn, style = MaterialTheme.typography.labelMedium)
+                    Text(strings.exportCsvBtn, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }
 
@@ -549,7 +564,7 @@ private fun HealthHistoryCard(
                     }
                     val stepCount = item.steps ?: 0
                     val stepFraction = if (item.steps != null) {
-                        (stepCount.toFloat() / maxSteps.toFloat()).coerceIn(0.05f, 1f)
+                        (stepCount.toFloat() / maxSteps.toFloat()).coerceIn(0.04f, 1f)
                     } else {
                         0f
                     }
@@ -583,7 +598,7 @@ private fun HealthHistoryCard(
                             progress = { stepFraction },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(6.dp)
+                                .height(5.dp)
                                 .clip(RoundedCornerShape(4.dp)),
                             color = EmeraldPrimary,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -597,7 +612,7 @@ private fun HealthHistoryCard(
                     }
 
                     if (index < history.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
@@ -694,20 +709,22 @@ private fun HealthMetricCard(
                     imageVector = icon,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
             )
             if (progress != null) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -715,7 +732,7 @@ private fun HealthMetricCard(
                     progress = { progress.coerceIn(0f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(4.dp)
                         .clip(RoundedCornerShape(4.dp)),
                     color = iconTint,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -725,7 +742,9 @@ private fun HealthMetricCard(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -742,9 +761,9 @@ private fun WarningBanner(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = WarningAmber.copy(alpha = 0.14f))
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = WarningAmber)
+                Icon(Icons.Default.Warning, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(text = text, style = MaterialTheme.typography.bodySmall)
             }

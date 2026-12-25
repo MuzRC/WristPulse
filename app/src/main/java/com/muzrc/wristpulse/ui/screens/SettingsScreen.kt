@@ -1,7 +1,11 @@
 package com.muzrc.wristpulse.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,12 +20,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -34,7 +42,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,9 +63,9 @@ import com.muzrc.wristpulse.model.PermissionStatus
 import com.muzrc.wristpulse.ui.theme.CyanSecondary
 import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
 import com.muzrc.wristpulse.ui.theme.ErrorRed
+import com.muzrc.wristpulse.ui.theme.WarningAmber
 import com.muzrc.wristpulse.updater.UpdateInfo
 import com.muzrc.wristpulse.updater.UpdateState
-import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
@@ -78,42 +91,63 @@ fun SettingsScreen(
     onCancelDownload: () -> Unit,
     onInstallApk: (String) -> Unit
 ) {
+    val grantedCount = listOf(
+        permissionStatus.bleGranted,
+        permissionStatus.notificationsGranted,
+        permissionStatus.installPackagesGranted,
+        permissionStatus.batteryOptimizationIgnored
+    ).count { it }
+    val allPermsGranted = grantedCount == 4
+
+    var permsExpanded by rememberSaveable { mutableStateOf(!allPermsGranted) }
+    var gattExpanded by rememberSaveable { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = strings.settingsTitle,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-
-        // In-App Updater Card
+        // 1. Compact In-App Updater Card (Manual check, screen-off download, auto-install, anti-freeze)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = EmeraldPrimary)
-                    Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.appUpdateTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     Text(
-                        text = strings.appUpdateTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = CyanSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
 
                 Text(
                     text = strings.appUpdateDesc,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -125,9 +159,9 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.checkUpdateBtn, fontWeight = FontWeight.Bold)
+                            Text(strings.checkUpdateBtn, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
 
@@ -137,7 +171,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
                                 color = CyanSecondary
                             )
@@ -150,27 +184,32 @@ fun SettingsScreen(
                     }
 
                     is UpdateState.UpToDate -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "${strings.upToDateMsg} (v${updateState.currentVersion})",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EmeraldPrimary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onCheckUpdate,
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(strings.checkUpdateBtn)
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "${strings.upToDateMsg} (v${updateState.currentVersion})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EmeraldPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            TextButton(
+                                onClick = onCheckUpdate,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(strings.btnRefresh, maxLines = 1)
+                            }
                         }
                     }
 
@@ -195,9 +234,9 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                         ) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("${strings.downloadApkBtn} v${info.latestVersion}", fontWeight = FontWeight.Bold)
+                            Text("${strings.downloadApkBtn} v${info.latestVersion}", fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
 
@@ -219,7 +258,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "WristPulse v${updateState.versionName} • $sizeText",
+                            text = "v${updateState.versionName} • $sizeText",
                             style = MaterialTheme.typography.labelLarge,
                             color = CyanSecondary,
                             fontWeight = FontWeight.SemiBold
@@ -229,7 +268,7 @@ fun SettingsScreen(
                             progress = { (updateState.progressPercent.coerceIn(0, 100)) / 100f },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(8.dp)
+                                .height(6.dp)
                                 .clip(RoundedCornerShape(4.dp)),
                             color = CyanSecondary,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -246,9 +285,9 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.cancelDownloadBtn)
+                            Text(strings.cancelDownloadBtn, maxLines = 1)
                         }
                     }
 
@@ -258,7 +297,7 @@ fun SettingsScreen(
                                 Icons.Default.CheckCircle,
                                 contentDescription = null,
                                 tint = EmeraldPrimary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
@@ -274,9 +313,9 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                         ) {
-                            Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.installApkManualBtn, fontWeight = FontWeight.Bold)
+                            Text(strings.installApkManualBtn, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
 
@@ -286,7 +325,7 @@ fun SettingsScreen(
                                 Icons.Default.ErrorOutline,
                                 contentDescription = null,
                                 tint = ErrorRed,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
@@ -300,216 +339,297 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text(strings.checkUpdateBtn)
+                            Text(strings.checkUpdateBtn, maxLines = 1)
                         }
                     }
                 }
 
-                // Manual Install Button for previously downloaded APK
                 if (cachedApkPath != null && updateState !is UpdateState.ReadyToInstall && updateState !is UpdateState.Downloading) {
                     OutlinedButton(
                         onClick = { onInstallApk(cachedApkPath) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.installCachedApkBtn)
+                        Text(strings.installCachedApkBtn, maxLines = 1)
                     }
                 }
             }
         }
 
-        // Daily Step Goal Card (Phase 6)
+        // 2. Unified Preferences & Display Card (Step Goal + Language + Theme)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.DirectionsWalk, contentDescription = null, tint = EmeraldPrimary)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = strings.stepGoalTitle,
+                        text = strings.preferencesTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                 }
-                Text(
-                    text = strings.stepGoalDesc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                val numberFmt = NumberFormat.getIntegerInstance(Locale.US)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(6_000, 8_000, 10_000, 12_000).forEach { goal ->
+
+                // Step Goal (6K / 8K / 10K / 12K — never wraps!)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = strings.stepGoalTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            6_000 to "6K",
+                            8_000 to "8K",
+                            10_000 to "10K",
+                            12_000 to "12K"
+                        ).forEach { (goal, label) ->
+                            FilterChip(
+                                selected = dailyStepGoal == goal,
+                                onClick = { onDailyStepGoalChange(goal) },
+                                label = { Text(label, maxLines = 1, softWrap = false) }
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                // Language
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = strings.languageLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
-                            selected = dailyStepGoal == goal,
-                            onClick = { onDailyStepGoalChange(goal) },
-                            label = { Text(numberFmt.format(goal)) }
+                            selected = language == AppLanguage.BM,
+                            onClick = { onLanguageChange(AppLanguage.BM) },
+                            label = { Text("Bahasa Melayu", maxLines = 1) }
+                        )
+                        FilterChip(
+                            selected = language == AppLanguage.EN,
+                            onClick = { onLanguageChange(AppLanguage.EN) },
+                            label = { Text("English", maxLines = 1) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                // Theme
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = strings.themeLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = themeMode == AppThemeMode.DARK,
+                            onClick = { onThemeModeChange(AppThemeMode.DARK) },
+                            label = { Text(strings.themeDark, maxLines = 1) }
+                        )
+                        FilterChip(
+                            selected = themeMode == AppThemeMode.LIGHT,
+                            onClick = { onThemeModeChange(AppThemeMode.LIGHT) },
+                            label = { Text(strings.themeLight, maxLines = 1) }
+                        )
+                        FilterChip(
+                            selected = themeMode == AppThemeMode.SYSTEM,
+                            onClick = { onThemeModeChange(AppThemeMode.SYSTEM) },
+                            label = { Text(strings.themeSystem, maxLines = 1) }
                         )
                     }
                 }
             }
         }
 
-        // Language & Theme
+        // 3. Smart Collapsible Permissions Card (Collapsed to 1 row when 4/4 granted!)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = strings.appearanceLanguage,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(text = strings.languageLabel, style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = language == AppLanguage.BM,
-                        onClick = { onLanguageChange(AppLanguage.BM) },
-                        label = { Text("Bahasa Melayu") }
-                    )
-                    FilterChip(
-                        selected = language == AppLanguage.EN,
-                        onClick = { onLanguageChange(AppLanguage.EN) },
-                        label = { Text("English") }
-                    )
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { permsExpanded = !permsExpanded },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            Icons.Default.Security,
+                            contentDescription = null,
+                            tint = if (allPermsGranted) EmeraldPrimary else WarningAmber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.permissionsTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (allPermsGranted) "$grantedCount/4 ${strings.permsAllReady}" else "$grantedCount/4 ${strings.permsNeedAttention}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (allPermsGranted) EmeraldPrimary else WarningAmber,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (permsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(text = strings.themeLabel, style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = themeMode == AppThemeMode.DARK,
-                        onClick = { onThemeModeChange(AppThemeMode.DARK) },
-                        label = { Text(strings.themeDark) }
-                    )
-                    FilterChip(
-                        selected = themeMode == AppThemeMode.LIGHT,
-                        onClick = { onThemeModeChange(AppThemeMode.LIGHT) },
-                        label = { Text(strings.themeLight) }
-                    )
-                    FilterChip(
-                        selected = themeMode == AppThemeMode.SYSTEM,
-                        onClick = { onThemeModeChange(AppThemeMode.SYSTEM) },
-                        label = { Text(strings.themeSystem) }
-                    )
+                AnimatedVisibility(visible = permsExpanded) {
+                    Column(
+                        modifier = Modifier.padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        PermissionRow(
+                            label = strings.permBle,
+                            granted = permissionStatus.bleGranted,
+                            strings = strings,
+                            onAction = onRequestPermissions
+                        )
+                        PermissionRow(
+                            label = strings.permNotif,
+                            granted = permissionStatus.notificationsGranted,
+                            strings = strings,
+                            onAction = onRequestPermissions
+                        )
+                        PermissionRow(
+                            label = strings.permBatteryOpt,
+                            granted = permissionStatus.batteryOptimizationIgnored,
+                            strings = strings,
+                            onAction = onOpenBatteryOptSettings
+                        )
+                        PermissionRow(
+                            label = strings.permInstall,
+                            granted = permissionStatus.installPackagesGranted,
+                            strings = strings,
+                            onAction = onOpenInstallSettings
+                        )
+
+                        if (!permissionStatus.bleGranted || !permissionStatus.notificationsGranted) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Button(
+                                onClick = onRequestPermissions,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                            ) {
+                                Text(strings.requestBlePerm, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // Permissions & Background Stability Check Card
+        // 4. Device Info + Collapsible GATT Services + Compact About Footer
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = strings.permissionsTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                PermissionRow(strings.permBle, permissionStatus.bleGranted, strings)
-                PermissionRow(strings.permNotif, permissionStatus.notificationsGranted, strings)
-                PermissionRow(strings.permInstall, permissionStatus.installPackagesGranted, strings)
-                PermissionRow(strings.permBatteryOpt, permissionStatus.batteryOptimizationIgnored, strings)
-
-                Spacer(modifier = Modifier.height(4.dp))
-                Button(
-                    onClick = onRequestPermissions,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(strings.requestBlePerm)
-                }
-                OutlinedButton(
-                    onClick = onOpenBatteryOptSettings,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(strings.openBatteryOptSettings)
-                }
-                OutlinedButton(
-                    onClick = onOpenInstallSettings,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(strings.openInstallSettings)
-                }
-            }
-        }
-
-        // Device & GATT Services Info
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = strings.deviceInfo,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(text = watchName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = "${strings.macAddress}: $watchMac",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (discoveredServices.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                    Spacer(modifier = Modifier.height(8.dp))
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Watch, contentDescription = null, tint = CyanSecondary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "${strings.discoveredServices} (${discoveredServices.size})",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = strings.deviceInfo,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = watchName,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    discoveredServices.forEach { svc ->
+                    Text(
+                        text = watchMac,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (discoveredServices.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { gattExpanded = !gattExpanded },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Text(
-                            text = "• ${svc.label} (${svc.characteristicCount} chars)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "${strings.discoveredServices} (${discoveredServices.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Icon(
+                            imageVector = if (gattExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                }
-            }
-        }
 
-        // About & Creator Credit
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+                    AnimatedVisibility(visible = gattExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            discoveredServices.forEach { svc ->
+                                Text(
+                                    text = "• ${svc.label} (${svc.characteristicCount})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                 Text(
-                    text = strings.aboutTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "WristPulse v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = strings.creatorCredit,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "WristPulse v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • ${strings.creatorCredit}",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -521,28 +641,54 @@ fun SettingsScreen(
 private fun PermissionRow(
     label: String,
     granted: Boolean,
-    strings: AppStrings
+    strings: AppStrings,
+    onAction: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = if (granted) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
-                contentDescription = null,
-                tint = if (granted) EmeraldPrimary else ErrorRed,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = if (granted) strings.granted else strings.missing,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (granted) EmeraldPrimary else ErrorRed,
-                fontWeight = FontWeight.SemiBold
-            )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f)
+        )
+        if (granted) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = EmeraldPrimary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = strings.granted,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        } else {
+            TextButton(
+                onClick = onAction,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = ErrorRed,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = strings.openShortBtn,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ErrorRed,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }

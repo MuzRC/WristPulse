@@ -12,8 +12,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Settings
@@ -31,16 +38,23 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.muzrc.wristpulse.i18n.StringsProvider
 import com.muzrc.wristpulse.model.BottomTab
+import com.muzrc.wristpulse.model.ConnectionState
 import com.muzrc.wristpulse.service.WatchNotificationListenerService
 import com.muzrc.wristpulse.ui.screens.BleLabScreen
 import com.muzrc.wristpulse.ui.screens.ControlScreen
 import com.muzrc.wristpulse.ui.screens.DashboardScreen
 import com.muzrc.wristpulse.ui.screens.SettingsScreen
+import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
+import com.muzrc.wristpulse.ui.theme.ErrorRed
+import com.muzrc.wristpulse.ui.theme.WarningAmber
 import com.muzrc.wristpulse.ui.theme.WristPulseTheme
 import com.muzrc.wristpulse.updater.ApkInstaller
 import com.muzrc.wristpulse.updater.UpdateState
@@ -162,12 +176,47 @@ private fun WristPulseApp(
     WristPulseTheme(themeMode = themeMode) {
         Scaffold(
             topBar = {
+                val (badgeLabel, badgeColor) = when (connectionState) {
+                    ConnectionState.CONNECTED -> {
+                        val bat = batteryLevel?.let { " • $it%" } ?: ""
+                        "${strings.connected}$bat" to EmeraldPrimary
+                    }
+                    ConnectionState.CONNECTING -> strings.connecting to WarningAmber
+                    ConnectionState.DISCONNECTING -> strings.disconnecting to WarningAmber
+                    ConnectionState.DISCONNECTED -> strings.disconnected to ErrorRed
+                }
+
                 TopAppBar(
                     title = {
                         Text(
                             text = strings.appTitle,
                             fontWeight = FontWeight.Bold
                         )
+                    },
+                    actions = {
+                        Row(
+                            modifier = Modifier
+                                .padding(end = 14.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(badgeColor.copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(badgeColor)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = badgeColor,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -176,30 +225,33 @@ private fun WristPulseApp(
                 )
             },
             bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
                     NavigationBarItem(
                         selected = selectedTab == BottomTab.DASHBOARD,
                         onClick = { viewModel.selectTab(BottomTab.DASHBOARD) },
                         icon = { Icon(Icons.Default.Dashboard, contentDescription = strings.tabDashboard) },
-                        label = { Text(strings.tabDashboard) }
+                        label = { Text(strings.tabDashboard, maxLines = 1) }
                     )
                     NavigationBarItem(
                         selected = selectedTab == BottomTab.CONTROL,
                         onClick = { viewModel.selectTab(BottomTab.CONTROL) },
                         icon = { Icon(Icons.Default.Tune, contentDescription = strings.tabControl) },
-                        label = { Text(strings.tabControl) }
+                        label = { Text(strings.tabControl, maxLines = 1) }
                     )
                     NavigationBarItem(
                         selected = selectedTab == BottomTab.LAB,
                         onClick = { viewModel.selectTab(BottomTab.LAB) },
                         icon = { Icon(Icons.Default.Terminal, contentDescription = strings.tabLab) },
-                        label = { Text(strings.tabLab) }
+                        label = { Text(strings.tabLab, maxLines = 1) }
                     )
                     NavigationBarItem(
                         selected = selectedTab == BottomTab.SETTINGS,
                         onClick = { viewModel.selectTab(BottomTab.SETTINGS) },
                         icon = { Icon(Icons.Default.Settings, contentDescription = strings.tabSettings) },
-                        label = { Text(strings.tabSettings) }
+                        label = { Text(strings.tabSettings, maxLines = 1) }
                     )
                 }
             }
