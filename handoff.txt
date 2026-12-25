@@ -38,26 +38,35 @@ UUID Penting:
 - Extended Main   : 000056ff-0000-1000-8000-00805f9b34fb (0x56FF) -> 0x34F1 / 0x34F2 (MTU 244)
 - CCCD Descriptor : 00002902-0000-1000-8000-00805f9b34fb (0x2902)
 
-Arahan Disahkan dari Log Rasmi & Eksport WristPulse (v1.0.16, BLE4 = 0x33F1/0x33F2):
-- Bateri      : TX A2 -> RX A2 XX (cth: A2-3A = 58%)
-- Firmware    : TX A1 -> RX A1 + ASCII (RH281LKQMV008721)
+Arahan Disahkan dari Log Rasmi GloryFit (20261225.log) & Eksport WristPulse (BLE4 = 0x33F1/0x33F2):
+- Bateri      : TX A2 -> RX A2 XX (cth: A2-34 = 52%, A2-3A = 58%) (DISAHKAN)
+- Firmware    : TX A1 -> RX A1 + ASCII (RH281LKQMV008721) (DISAHKAN)
 - Selaras Masa: TX A3 YYYY(BE) MM DD HH mm ss -> RX echo A3 YYYY MM DD HH mm ss (DISAHKAN)
 - Langkah     : TX B2FA -> RX B2 YYYY MM DD HH steps_hi steps_lo ... hingga B2FD14 (DISAHKAN, segerak berjujukan)
+- Langkah Live: RX B1 YYYY MM DD HH steps_hi steps_lo ... (bacaan jam semasa, disahkan & dikemas kini selamat)
 - Nadi 24 Jam : TX F7FA YYYY MM DD HH mm -> RX F7 YYYY MM DD HH [12 BPM] ... hingga F7FDF3 (DISAHKAN)
-- SpO2        : TX 34FA -> RX 34FA YYYY MM DD HH 00 [SpO2...] (DISAHKAN)
+- Nadi Auto   : RX F7 03 YYYY MM DD HH slot BPM (cth: F70307EA0C19140454 = 84 BPM) (DISAHKAN)
+- SpO2 Batch  : TX 34FA -> RX 34FA YYYY MM DD HH 00 [SpO2...] (DISAHKAN)
+- SpO2 Live   : RX 3411 (mula ukur) -> RX 340000XX (cth: 34000063 = 99%) (DISAHKAN)
 - Tidur       : TX 3101 -> RX 3101 YYYY MM DD ... hingga 3102 (DISAHKAN)
-- Getar/Cari & Notifikasi WhatsApp: Menunggu btsnoop_hci.log GloryFit (rangka 08/C2 diasingkan).
+- Cari Jam    : TX AB00000001020701 -> RX AB00 (DISAHKAN dari GloryFit commandType=33)
+- Notifikasi  : TX C5 [SEQ] [07 LEN UTF-16BE, pecah 18 bait/paket] -> RX C5[SEQ] -> TX C5FD -> RX C5FD07[LEN] -> TX AB00000001010000 -> RX AB00 (DISAHKAN dari GloryFit commandType=36+58)
 
 Broadcast Automasi (MacroDroid):
 - RX Jam      : com.muzrc.wristpulse.WATCH_RX_EVENT (Extras: "hex", "mac")
 - Amaran Pintar: com.muzrc.wristpulse.SMART_ALERT_EVENT (Extras: "source", "title", "body", "mac")
+
+Semakan Sistem In-App Updater (Peraturan 8 - DISAHKAN):
+- Butang manual "Semak Kemaskini" + "Muat Turun APK" + "Pasang APK Tersimpan (Manual)" wujud dalam SettingsScreen.kt.
+- ApkDownloadService.kt jalankan muat turun berterusan di Foreground Service walaupun skrin dimatikan.
+- ApkInstaller.kt laksana auto-install satu kali (tryAutoInstall) selepas muat turun selesai & elak aplikasi membeku (install freeze).
 
 AMARAN KERAS:
 - JANGAN hantar sebarang paket ke servis OTA Realtek (0000d0ff-..., 00006287-..., 000002fd-...).
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 6)
+2. STRUKTUR DIREKTORI SEMASA (FASA 4C.3)
 ------------------------------------------------------------
 WristPulse/
 ├── .github/
@@ -135,31 +144,29 @@ WristPulse/
 - FASA 4C.1: Paparan sejarah kesihatan 7 hari pada DashboardScreen.kt & penapis tarikh langkah B2FA.
 - FASA 4C.2: Segerak Kesihatan Berjujukan (Sequential Sync State Machine) dalam BleManager.kt & simpanan sejarah berbilang hari mengikut tarikh sebenar dalam HealthDatabaseHelper.kt.
 - FASA 5: Auto-Reconnect BLE (backoff selamat), Auto-Sync Masa Harian (A3), Auto-Sync Kesihatan Berkala (Mati/30m/1j/2j), & eksport sejarah kesihatan (.csv) ke folder Download.
-- FASA 6:
-  * Tambah tetapan Sasaran Langkah Harian (6,000 / 8,000 / 10,000 / 12,000) dalam AppPreferences.kt & SettingsScreen.kt bersama bar kemajuan serta peratusan pencapaian pada kad Langkah di DashboardScreen.kt.
-  * Tambah izin REQUEST_IGNORE_BATTERY_OPTIMIZATIONS dalam AndroidManifest.xml, semakan status pengecualian bateri (isIgnoringBatteryOptimizations) dalam WristPulseViewModel.kt & PermissionStatus, serta pintasan terus ke Pengoptimuman Bateri di SettingsScreen.kt dan MainActivity.kt.
+- FASA 6: Sasaran Langkah Harian (6k/8k/10k/12k) + bar kemajuan Dashboard, izin REQUEST_IGNORE_BATTERY_OPTIMIZATIONS & pintasan Pengoptimuman Bateri di SettingsScreen.kt & MainActivity.kt.
+- FASA 4C.3:
+  * Gantikan paket Cari Jam sementara (08) kepada protokol rasmi GloryFit AB00000001020701 (ACK AB00) dalam GloryFitProtocol.kt (BleLabScreen.kt & ControlScreen.kt automatik selaras).
+  * Gantikan paket notifikasi tunggal (C2) kepada enjin penghantaran berangkai rasmi C5 (tapis emoji, UTF-16BE, pecah 18 bait/paket + C5FD) diikuti pencetus AB00000001010000 dengan baris gilir amaran & watchdog ACK dalam BleManager.kt.
+  * Tambah penghurai masa nyata rasmi: F7-03 (nadi auto 24 jam -> simpan terus ke SQLite), 34-11 & 34-00 (bacaan SpO2 langsung -> simpan terus ke SQLite), serta B1 (langkah jam semasa -> log & kemas kini selamat tanpa menimpa jumlah harian).
+  * Kemas kini contoh teks bantuan hex dalam AppStrings.kt (BM & EN) kepada AB-00-00-00-01-02-07-01.
 
 [SEDANG DILAKSANAKAN]
-- Ujian lapangan penuh Fasa 6 (sasaran langkah harian, pengecualian bateri Android 13, Auto-Reconnect, Auto-Sync, & eksport CSV).
+- Ujian lapangan penuh Fasa 4C.3 (Cari Jam AB, Notifikasi WhatsApp & Uji Amaran C5+AB, serta kemas kini masa nyata F7-03 / 34-00 / B1) bersama ujian harian Fasa 6.
 
 [DALAM PERANCANGAN]
-- FASA 4C.3 (Bila btsnoop_hci.log sedia): Gantikan rangka 08 (Find Watch) & C2 (WhatsApp) dengan bait hex rasmi daripada HCI Snoop Log GloryFit.
+- FASA 7 (Pilihan selepas ujian 4C.3 lulus): Penambahbaikan lanjut ikut keperluan lapangan (cth. graf/trend 7 hari, kawalan muzik/kamera jika perlu, atau penalaan lanjut notifikasi app lain).
 
 ------------------------------------------------------------
-4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 6)
+4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 4C.3)
 ------------------------------------------------------------
 [DITAMBAH]
 - Tiada
 
 [DIUBAH]
-- app/src/main/AndroidManifest.xml
-- app/src/main/java/com/muzrc/wristpulse/model/AppModels.kt
-- app/src/main/java/com/muzrc/wristpulse/data/AppPreferences.kt
+- app/src/main/java/com/muzrc/wristpulse/ble/GloryFitProtocol.kt
+- app/src/main/java/com/muzrc/wristpulse/ble/BleManager.kt
 - app/src/main/java/com/muzrc/wristpulse/i18n/AppStrings.kt
-- app/src/main/java/com/muzrc/wristpulse/ui/screens/DashboardScreen.kt
-- app/src/main/java/com/muzrc/wristpulse/ui/screens/SettingsScreen.kt
-- app/src/main/java/com/muzrc/wristpulse/viewmodel/WristPulseViewModel.kt
-- app/src/main/java/com/muzrc/wristpulse/MainActivity.kt
 - handoff.txt
 
 [DIPADAM]

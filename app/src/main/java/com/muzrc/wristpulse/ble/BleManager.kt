@@ -54,6 +54,12 @@ class BleManager(
         SLEEP
     }
 
+    private class ActiveAlertTransfer(
+        val source: String,
+        val steps: List<AlertTransferStep>,
+        var stepIndex: Int = 0
+    )
+
     private val bluetoothManager =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter?
@@ -66,6 +72,7 @@ class BleManager(
     private var rssiJob: Job? = null
     private var scanTimeoutJob: Job? = null
     private var stageWatchdogJob: Job? = null
+    private var alertWatchdogJob: Job? = null
     private var reconnectJob: Job? = null
     private var periodicSyncJob: Job? = null
     private var currentConnectedMac: String? = null
@@ -85,6 +92,11 @@ class BleManager(
     private val hrByDate = mutableMapOf<String, Int>()
     private val spo2ByDate = mutableMapOf<String, Int>()
     private val sleepByDate = mutableMapOf<String, Int>()
+
+    // Sequential C5 + AB smart alert queue & state machine
+    private val alertLock = Any()
+    private val pendingAlerts = ArrayDeque<ActiveAlertTransfer>()
+    private var activeAlert: ActiveAlertTransfer? = null
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -214,6 +226,7 @@ class BleManager(
         manualDisconnectRequested = true
         cancelPendingReconnect()
         stopPeriodicAutoSync()
+        clearAlertTransfers()
         if (!hasBlePermissions()) return
         stopRssiPolling()
         val gatt = bluetoothGatt
@@ -261,12 +274,20 @@ class BleManager(
         _isSyncingHealth.value = true
         appendLog("SYNC", "Starting sequential health sync (B2FA -> F7FA -> 34FA -> 3101)...")
 
-        if (_healthSnapshot.value.firmwareVersion.isNullOrBlank()) {
-            writeGloryFitCommand(GloryFitProtocol.buildGetFirmwarePacket(), "TX FW")
-        }
-        writeGloryFitCommand(GloryFitProtocol.buildGetBatteryPacket(), "TX BAT")
-
         scope.launch {
+            // Wait briefly if a C5+AB alert transfer is currently in-flight
+            var waitCount = 0
+            while (waitCount < 20 && synchronized(alertLock) { activeAlert != null }) {
+                delay(100L)
+                waitCount++
+            }
+            if (!_isSyncingHealth.value || _connectionState.value != ConnectionState.CONNECTED) return@launch
+
+            if (_healthSnapshot.value.firmwareVersion.isNullOrBlank()) {
+                writeGloryFitCommand(GloryFitProtocol.buildGetFirmwarePacket(), "TX FW")
+            }
+            writeGloryFitCommand(GloryFitProtocol.buildGetBatteryPacket(), "TX BAT")
+
             delay(350L)
             if (_isSyncingHealth.value && _connectionState.value == ConnectionState.CONNECTED) {
                 enterSyncStage(HealthSyncStage.STEPS)
@@ -503,6 +524,8 @@ class BleManager(
         appendLog("SYNC", reason)
         scope.launch {
             refreshHealthFlows()
+            delay(150L)
+            startNextAlertIfIdle()
         }
     }
 
@@ -527,10 +550,87 @@ class BleManager(
         }
 
         if (_connectionState.value == ConnectionState.CONNECTED && _gloryChannelReady.value) {
-            val packet = GloryFitProtocol.buildSmartAlertPacket(source, cleanTitle, cleanBody)
-            writeGloryFitCommand(packet, "TX ALERT")
+            val steps = GloryFitProtocol.buildSmartAlertSteps(source, cleanTitle, cleanBody)
+            synchronized(alertLock) {
+                while (pendingAlerts.size >= MAX_PENDING_ALERTS) {
+                    pendingAlerts.pollFirst()
+                }
+                pendingAlerts.addLast(ActiveAlertTransfer(source = source, steps = steps))
+            }
+            startNextAlertIfIdle()
         } else {
             appendLog("ALERT", "Watch not connected; alert logged & broadcast only.")
+        }
+    }
+
+    private fun startNextAlertIfIdle() {
+        if (_connectionState.value != ConnectionState.CONNECTED || !_gloryChannelReady.value) return
+        if (_isSyncingHealth.value) {
+            val hasQueued = synchronized(alertLock) { pendingAlerts.isNotEmpty() && activeAlert == null }
+            if (hasQueued) {
+                appendLog("ALERT", "Alert queued until health sync finishes.")
+            }
+            return
+        }
+
+        val next = synchronized(alertLock) {
+            if (activeAlert != null) return
+            val polled = pendingAlerts.pollFirst() ?: return
+            polled.stepIndex = 0
+            activeAlert = polled
+            polled
+        }
+
+        appendLog("ALERT", "Starting C5+AB push [${next.source}] (${next.steps.size} packets)...")
+        sendCurrentAlertStep()
+    }
+
+    private fun sendCurrentAlertStep() {
+        val stepPair: Pair<ActiveAlertTransfer, Int>? = synchronized(alertLock) {
+            val current = activeAlert ?: return
+            if (current.stepIndex >= current.steps.size) return
+            current to current.stepIndex
+        }
+        if (stepPair == null) return
+
+        val (transfer, idx) = stepPair
+        val step = transfer.steps[idx]
+        val queued = writeGloryFitCommand(step.payload, step.label)
+        if (!queued) {
+            appendLog("ALERT", "Failed to queue ${step.label}; aborting alert push.", isError = true)
+            synchronized(alertLock) {
+                if (activeAlert === transfer) activeAlert = null
+            }
+            alertWatchdogJob?.cancel()
+            alertWatchdogJob = null
+            return
+        }
+
+        alertWatchdogJob?.cancel()
+        alertWatchdogJob = scope.launch {
+            delay(ALERT_STEP_TIMEOUT_MS)
+            val timedOut = synchronized(alertLock) {
+                if (activeAlert === transfer && transfer.stepIndex == idx) {
+                    activeAlert = null
+                    true
+                } else {
+                    false
+                }
+            }
+            if (timedOut) {
+                appendLog("ALERT", "ACK timeout on ${step.label}; advancing alert queue.", isError = true)
+                delay(150L)
+                startNextAlertIfIdle()
+            }
+        }
+    }
+
+    private fun clearAlertTransfers() {
+        alertWatchdogJob?.cancel()
+        alertWatchdogJob = null
+        synchronized(alertLock) {
+            activeAlert = null
+            pendingAlerts.clear()
         }
     }
 
@@ -644,6 +744,7 @@ class BleManager(
         manualDisconnectRequested = true
         cancelPendingReconnect()
         stopPeriodicAutoSync()
+        clearAlertTransfers()
         stopScan()
         stopRssiPolling()
         stageWatchdogJob?.cancel()
@@ -833,6 +934,7 @@ class BleManager(
     private fun handleDisconnectedState() {
         stopRssiPolling()
         stopPeriodicAutoSync()
+        clearAlertTransfers()
         synchronized(syncLock) {
             syncStage = HealthSyncStage.IDLE
         }
@@ -898,6 +1000,48 @@ class BleManager(
     }
 
     private fun handleGloryFitRxPacket(value: ByteArray) {
+        // 1. Check sequential C5 + AB smart alert ACK state machine first
+        val alertAckResult = synchronized(alertLock) {
+            val current = activeAlert
+            val expected = current?.steps?.getOrNull(current.stepIndex)
+            if (current != null && expected != null &&
+                GloryFitProtocol.isAckMatching(value, expected.expectedAckCmd, expected.expectedAckSub)
+            ) {
+                alertWatchdogJob?.cancel()
+                alertWatchdogJob = null
+                current.stepIndex++
+                if (current.stepIndex < current.steps.size) {
+                    1 // advance to next packet
+                } else {
+                    activeAlert = null
+                    2 // alert sequence fully delivered
+                }
+            } else {
+                0
+            }
+        }
+
+        if (alertAckResult == 1) {
+            scope.launch {
+                delay(20L)
+                sendCurrentAlertStep()
+            }
+            return
+        } else if (alertAckResult == 2) {
+            appendLog("ALERT", "Watch confirmed alert delivery (C5 + AB00).")
+            scope.launch {
+                delay(180L)
+                startNextAlertIfIdle()
+            }
+            return
+        }
+
+        if (GloryFitProtocol.isAbAckPacket(value)) {
+            appendLog("ACK", "Watch confirmed AB command (Find/Alert).")
+            return
+        }
+
+        // 2. Battery & Firmware
         GloryFitProtocol.parseBatteryResponse(value)?.let { level ->
             _batteryLevel.value = level
             appendLog("BAT", "Battery (GloryFit A2): $level%")
@@ -910,6 +1054,38 @@ class BleManager(
             return
         }
 
+        // 3. Realtime hourly steps push (B1)
+        if (value[0] == GloryFitProtocol.CMD_STEPS_REALTIME) {
+            GloryFitProtocol.parseRealtimeHourlyStepsFrame(value)?.let { frame ->
+                val hourStr = String.format(Locale.US, "%02d:00", frame.hour)
+                appendLog("STEP LIVE", "${frame.dateKey} $hourStr -> ${frame.steps} steps (hourly)")
+                val recomputedTotal: Int? = synchronized(syncLock) {
+                    val dayMap = stepsByDateHour[frame.dateKey]
+                    if (dayMap != null) {
+                        dayMap[frame.hour] = frame.steps
+                        dayMap.values.sum()
+                    } else {
+                        null
+                    }
+                }
+                if (recomputedTotal != null) {
+                    scope.launch {
+                        try {
+                            val currentDbSteps = healthDb.getByDate(frame.dateKey)?.steps ?: 0
+                            if (recomputedTotal >= currentDbSteps) {
+                                healthDb.upsertForDate(dateKey = frame.dateKey, steps = recomputedTotal)
+                                refreshHealthFlows()
+                            }
+                        } catch (e: Exception) {
+                            appendLog("DB", "Realtime steps SQLite error: ${e.message}", isError = true)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // 4. Steps batch sync (B2)
         if (value[0] == GloryFitProtocol.CMD_STEPS) {
             if (GloryFitProtocol.isStepsEndPacket(value)) {
                 appendLog("STEP", "Steps end marker received (B2-FD).")
@@ -928,11 +1104,27 @@ class BleManager(
             return
         }
 
+        // 5. Heart rate realtime (F7-03) & batch sync (F7)
         if (value[0] == GloryFitProtocol.CMD_HEART_RATE_24H) {
             if (GloryFitProtocol.isHeartRateEndPacket(value)) {
                 appendLog("HR", "Heart rate end marker received (F7-FD).")
                 onStageComplete(HealthSyncStage.HEART_RATE, timedOut = false)
             } else {
+                val liveFrame = GloryFitProtocol.parseRealtimeHeartRateFrame(value)
+                if (liveFrame != null && liveFrame.samples.isNotEmpty()) {
+                    val bpm = liveFrame.samples.last()
+                    appendLog("HR LIVE", "${liveFrame.dateKey}: $bpm BPM (auto)")
+                    scope.launch {
+                        try {
+                            healthDb.upsertForDate(dateKey = liveFrame.dateKey, heartRateBpm = bpm)
+                            refreshHealthFlows()
+                        } catch (e: Exception) {
+                            appendLog("DB", "Live HR SQLite error: ${e.message}", isError = true)
+                        }
+                    }
+                    return
+                }
+
                 GloryFitProtocol.parseDatedHeartRateFrame(value)?.let { frame ->
                     if (frame.samples.isNotEmpty()) {
                         val lastBpm = frame.samples.last()
@@ -948,11 +1140,31 @@ class BleManager(
             return
         }
 
+        // 6. SpO2 live (34-11 / 34-00) & batch sync (34-FA)
         if (value[0] == GloryFitProtocol.CMD_SPO2) {
             if (GloryFitProtocol.isSpo2EndPacket(value)) {
                 appendLog("SPO2", "SpO2 end marker received (34-FD).")
                 onStageComplete(HealthSyncStage.SPO2, timedOut = false)
+            } else if (GloryFitProtocol.isSpo2MeasuringStartPacket(value)) {
+                appendLog("SPO2", "Watch started live SpO2 measurement (34-11).")
             } else {
+                val liveSpo2 = GloryFitProtocol.parseRealtimeSpo2Result(value)
+                if (liveSpo2 != null) {
+                    appendLog("SPO2 LIVE", "SpO2 reading: $liveSpo2%")
+                    scope.launch {
+                        try {
+                            healthDb.upsertForDate(
+                                dateKey = healthDb.todayDateKey(),
+                                spo2Percent = liveSpo2
+                            )
+                            refreshHealthFlows()
+                        } catch (e: Exception) {
+                            appendLog("DB", "Live SpO2 SQLite error: ${e.message}", isError = true)
+                        }
+                    }
+                    return
+                }
+
                 GloryFitProtocol.parseDatedSpo2Frame(value)?.let { frame ->
                     synchronized(syncLock) {
                         spo2ByDate[frame.dateKey] = frame.spo2
@@ -966,6 +1178,7 @@ class BleManager(
             return
         }
 
+        // 7. Sleep batch sync (31)
         if (value[0] == GloryFitProtocol.CMD_SLEEP) {
             if (GloryFitProtocol.isSleepEndPacket(value)) {
                 appendLog("SLEEP", "Sleep end marker received (31-02).")
@@ -1090,6 +1303,8 @@ class BleManager(
 
     companion object {
         private const val MAX_RECONNECT_ATTEMPTS = 8
+        private const val MAX_PENDING_ALERTS = 5
+        private const val ALERT_STEP_TIMEOUT_MS = 1_800L
         private val RECONNECT_BACKOFF_SECONDS = listOf(5L, 10L, 20L, 30L, 45L, 60L)
     }
 }
