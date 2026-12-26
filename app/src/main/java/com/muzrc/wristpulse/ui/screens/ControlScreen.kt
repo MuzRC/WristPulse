@@ -1,6 +1,16 @@
 package com.muzrc.wristpulse.ui.screens
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,38 +31,43 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muzrc.wristpulse.i18n.AppStrings
+import com.muzrc.wristpulse.ui.components.AnimatedExpandChevron
+import com.muzrc.wristpulse.ui.components.BouncyButton
+import com.muzrc.wristpulse.ui.components.BouncyFilterChip
+import com.muzrc.wristpulse.ui.components.BouncyOutlinedButton
+import com.muzrc.wristpulse.ui.components.PulsingStatusDot
+import com.muzrc.wristpulse.ui.components.TriggerSpinIcon
+import com.muzrc.wristpulse.ui.components.WiggleIcon
 import com.muzrc.wristpulse.ui.theme.CyanSecondary
 import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
 import com.muzrc.wristpulse.ui.theme.WarningAmber
@@ -89,7 +104,10 @@ fun ControlScreen(
     onHighTempThresholdChange: (Int) -> Unit,
     onTestSmartAlertClick: () -> Unit
 ) {
+    val view = LocalView.current
     var macroDroidExpanded by rememberSaveable { mutableStateOf(false) }
+    var findWatchTrigger by remember { mutableIntStateOf(0) }
+    var syncTimeTrigger by remember { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -108,6 +126,17 @@ fun ControlScreen(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val pillColor by animateColorAsState(
+                    targetValue = if (isChannelReady) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(260),
+                    label = "channel_pill_color"
+                )
+                val pillBg by animateColorAsState(
+                    targetValue = if (isChannelReady) EmeraldPrimary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                    animationSpec = tween(260),
+                    label = "channel_pill_bg"
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -118,45 +147,68 @@ fun ControlScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = if (isChannelReady) strings.channelReady else strings.channelNotReady,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isChannelReady) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (isChannelReady) EmeraldPrimary.copy(alpha = 0.14f)
-                                else MaterialTheme.colorScheme.surfaceVariant
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                            .background(pillBg)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PulsingStatusDot(
+                            color = pillColor,
+                            active = isChannelReady,
+                            size = 6.dp
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isChannelReady) strings.channelReady else strings.channelNotReady,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = pillColor
+                        )
+                    }
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Button(
-                        onClick = onFindWatchClick,
+                    BouncyButton(
+                        onClick = {
+                            findWatchTrigger++
+                            onFindWatchClick()
+                        },
                         enabled = isChannelReady,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                     ) {
-                        Icon(Icons.Default.Vibration, contentDescription = null, modifier = Modifier.size(17.dp))
+                        WiggleIcon(
+                            imageVector = Icons.Default.Vibration,
+                            contentDescription = null,
+                            triggerKey = findWatchTrigger,
+                            modifier = Modifier.size(17.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.findWatch, maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
                     }
-                    OutlinedButton(
-                        onClick = onSyncTimeClick,
+                    BouncyOutlinedButton(
+                        onClick = {
+                            syncTimeTrigger++
+                            onSyncTimeClick()
+                        },
                         enabled = isChannelReady,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                     ) {
-                        Icon(Icons.Default.AccessTime, contentDescription = null, modifier = Modifier.size(17.dp))
+                        TriggerSpinIcon(
+                            imageVector = Icons.Default.AccessTime,
+                            contentDescription = null,
+                            triggerKey = syncTimeTrigger,
+                            modifier = Modifier.size(17.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.syncTime, maxLines = 1, softWrap = false)
                     }
@@ -164,7 +216,7 @@ fun ControlScreen(
             }
         }
 
-        // 2. Unified Connection & Sync Card (Keep-Alive + Auto-Reconnect + Auto-Sync)
+        // 2. Unified Connection & Sync Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -227,7 +279,7 @@ fun ControlScreen(
                             60 to strings.autoSync1h,
                             120 to strings.autoSync2h
                         ).forEach { (minutes, label) ->
-                            FilterChip(
+                            BouncyFilterChip(
                                 selected = autoSyncIntervalMinutes == minutes,
                                 onClick = { onAutoSyncIntervalChange(minutes) },
                                 label = { Text(label, maxLines = 1) }
@@ -238,9 +290,11 @@ fun ControlScreen(
             }
         }
 
-        // 3. Smart Notifications & Phone Alerts (Progressive Disclosure)
+        // 3. Smart Notifications & Phone Alerts (Smooth Progressive Disclosure)
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
@@ -287,7 +341,6 @@ fun ControlScreen(
                     }
                 }
 
-                // Only show permission prompt strip if Notification Listener is missing
                 if (!notificationListenerGranted) {
                     Row(
                         modifier = Modifier
@@ -319,7 +372,10 @@ fun ControlScreen(
                             )
                         }
                         TextButton(
-                            onClick = onOpenNotifAccessSettings,
+                            onClick = {
+                                runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                onOpenNotifAccessSettings()
+                            },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(strings.openNotifAccessBtn, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -327,7 +383,6 @@ fun ControlScreen(
                     }
                 }
 
-                // WhatsApp Toggle + Conditional Keyword Field
                 CompactToggleRow(
                     title = strings.whatsappFilterTitle,
                     subtitle = strings.whatsappFilterDesc,
@@ -335,7 +390,11 @@ fun ControlScreen(
                     onCheckedChange = onSmartNotifToggle
                 )
 
-                AnimatedVisibility(visible = smartNotifEnabled) {
+                AnimatedVisibility(
+                    visible = smartNotifEnabled,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                    exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+                ) {
                     OutlinedTextField(
                         value = whatsappKeywords,
                         onValueChange = onWhatsappKeywordsChange,
@@ -349,7 +408,6 @@ fun ControlScreen(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // Phone Battery & Temp Alerts Toggle + Conditional Threshold Chips
                 CompactToggleRow(
                     title = strings.phoneAlertsTitle,
                     subtitle = strings.phoneAlertsDesc,
@@ -357,7 +415,11 @@ fun ControlScreen(
                     onCheckedChange = onPhoneAlertsToggle
                 )
 
-                AnimatedVisibility(visible = phoneAlertsEnabled) {
+                AnimatedVisibility(
+                    visible = phoneAlertsEnabled,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                    exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -371,7 +433,7 @@ fun ControlScreen(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(15, 20, 25).forEach { pct ->
-                                    FilterChip(
+                                    BouncyFilterChip(
                                         selected = lowBatteryThreshold == pct,
                                         onClick = { onLowBatteryThresholdChange(pct) },
                                         label = { Text("$pct%", maxLines = 1) }
@@ -392,7 +454,7 @@ fun ControlScreen(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(40, 42, 45).forEach { temp ->
-                                    FilterChip(
+                                    BouncyFilterChip(
                                         selected = highTempThresholdC == temp,
                                         onClick = { onHighTempThresholdChange(temp) },
                                         label = { Text("${temp}°C", maxLines = 1) }
@@ -405,7 +467,6 @@ fun ControlScreen(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // Compact Test & Last Alert Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -425,7 +486,7 @@ fun ControlScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    OutlinedButton(
+                    BouncyOutlinedButton(
                         onClick = onTestSmartAlertClick,
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
@@ -438,9 +499,11 @@ fun ControlScreen(
             }
         }
 
-        // 4. Collapsible Advanced Automation Card (MacroDroid)
+        // 4. Collapsible MacroDroid Card
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
@@ -448,7 +511,12 @@ fun ControlScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { macroDroidExpanded = !macroDroidExpanded },
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                            macroDroidExpanded = !macroDroidExpanded
+                        }
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -474,15 +542,18 @@ fun ControlScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = if (macroDroidExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null,
+                        AnimatedExpandChevron(
+                            expanded = macroDroidExpanded,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                AnimatedVisibility(visible = macroDroidExpanded) {
+                AnimatedVisibility(
+                    visible = macroDroidExpanded,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                    exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+                ) {
                     Column(
                         modifier = Modifier.padding(top = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -516,6 +587,7 @@ private fun CompactToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val view = LocalView.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -535,7 +607,10 @@ private fun CompactToggleRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = { newVal ->
+                runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                onCheckedChange(newVal)
+            }
         )
     }
 }

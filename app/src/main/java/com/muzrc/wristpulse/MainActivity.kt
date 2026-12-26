@@ -7,19 +7,27 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
@@ -41,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +57,7 @@ import com.muzrc.wristpulse.i18n.StringsProvider
 import com.muzrc.wristpulse.model.BottomTab
 import com.muzrc.wristpulse.model.ConnectionState
 import com.muzrc.wristpulse.service.WatchNotificationListenerService
+import com.muzrc.wristpulse.ui.components.PulsingStatusDot
 import com.muzrc.wristpulse.ui.screens.BleLabScreen
 import com.muzrc.wristpulse.ui.screens.ControlScreen
 import com.muzrc.wristpulse.ui.screens.DashboardScreen
@@ -107,6 +117,7 @@ private fun WristPulseApp(
     onOpenNotifAccessSettings: () -> Unit,
     onOpenBatteryOptSettings: () -> Unit
 ) {
+    val view = LocalView.current
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val language by viewModel.language.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
@@ -173,10 +184,17 @@ private fun WristPulseApp(
         permissionLauncher.launch(perms.toTypedArray())
     }
 
+    fun selectTabWithHaptic(tab: BottomTab) {
+        if (selectedTab != tab) {
+            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+            viewModel.selectTab(tab)
+        }
+    }
+
     WristPulseTheme(themeMode = themeMode) {
         Scaffold(
             topBar = {
-                val (badgeLabel, badgeColor) = when (connectionState) {
+                val (badgeLabel, targetBadgeColor) = when (connectionState) {
                     ConnectionState.CONNECTED -> {
                         val bat = batteryLevel?.let { " • $it%" } ?: ""
                         "${strings.connected}$bat" to EmeraldPrimary
@@ -185,6 +203,13 @@ private fun WristPulseApp(
                     ConnectionState.DISCONNECTING -> strings.disconnecting to WarningAmber
                     ConnectionState.DISCONNECTED -> strings.disconnected to ErrorRed
                 }
+                val animatedBadgeColor by animateColorAsState(
+                    targetValue = targetBadgeColor,
+                    animationSpec = tween(durationMillis = 300),
+                    label = "top_badge_color"
+                )
+                val shouldPulse = connectionState == ConnectionState.CONNECTED ||
+                    connectionState == ConnectionState.CONNECTING
 
                 TopAppBar(
                     title = {
@@ -198,24 +223,31 @@ private fun WristPulseApp(
                             modifier = Modifier
                                 .padding(end = 14.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(badgeColor.copy(alpha = 0.14f))
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .background(animatedBadgeColor.copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(badgeColor)
+                            PulsingStatusDot(
+                                color = animatedBadgeColor,
+                                active = shouldPulse,
+                                size = 7.dp
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = badgeLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = badgeColor,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            AnimatedContent(
+                                targetState = badgeLabel,
+                                transitionSpec = {
+                                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                },
+                                label = "badge_label_anim"
+                            ) { labelText ->
+                                Text(
+                                    text = labelText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = animatedBadgeColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -231,25 +263,25 @@ private fun WristPulseApp(
                 ) {
                     NavigationBarItem(
                         selected = selectedTab == BottomTab.DASHBOARD,
-                        onClick = { viewModel.selectTab(BottomTab.DASHBOARD) },
+                        onClick = { selectTabWithHaptic(BottomTab.DASHBOARD) },
                         icon = { Icon(Icons.Default.Dashboard, contentDescription = strings.tabDashboard) },
                         label = { Text(strings.tabDashboard, maxLines = 1) }
                     )
                     NavigationBarItem(
                         selected = selectedTab == BottomTab.CONTROL,
-                        onClick = { viewModel.selectTab(BottomTab.CONTROL) },
+                        onClick = { selectTabWithHaptic(BottomTab.CONTROL) },
                         icon = { Icon(Icons.Default.Tune, contentDescription = strings.tabControl) },
                         label = { Text(strings.tabControl, maxLines = 1) }
                     )
                     NavigationBarItem(
                         selected = selectedTab == BottomTab.LAB,
-                        onClick = { viewModel.selectTab(BottomTab.LAB) },
+                        onClick = { selectTabWithHaptic(BottomTab.LAB) },
                         icon = { Icon(Icons.Default.Terminal, contentDescription = strings.tabLab) },
                         label = { Text(strings.tabLab, maxLines = 1) }
                     )
                     NavigationBarItem(
                         selected = selectedTab == BottomTab.SETTINGS,
-                        onClick = { viewModel.selectTab(BottomTab.SETTINGS) },
+                        onClick = { selectTabWithHaptic(BottomTab.SETTINGS) },
                         icon = { Icon(Icons.Default.Settings, contentDescription = strings.tabSettings) },
                         label = { Text(strings.tabSettings, maxLines = 1) }
                     )
@@ -257,95 +289,112 @@ private fun WristPulseApp(
             }
         ) { innerPadding ->
             Box(modifier = Modifier.padding(innerPadding)) {
-                when (selectedTab) {
-                    BottomTab.DASHBOARD -> DashboardScreen(
-                        strings = strings,
-                        watchName = targetName,
-                        watchMac = targetMac,
-                        connectionState = connectionState,
-                        gloryChannelReady = gloryChannelReady,
-                        batteryLevel = batteryLevel,
-                        rssi = rssi,
-                        healthSnapshot = healthSnapshot,
-                        healthHistory = healthHistory,
-                        dailyStepGoal = dailyStepGoal,
-                        isSyncingHealth = isSyncingHealth,
-                        isBluetoothEnabled = isBluetoothEnabled,
-                        blePermissionGranted = permissionStatus.bleGranted,
-                        onConnectClick = { viewModel.connectTargetWatch() },
-                        onDisconnectClick = { viewModel.disconnectWatch() },
-                        onRefreshClick = { viewModel.refreshReadings() },
-                        onSyncHealthClick = { viewModel.syncHealthData() },
-                        onGetAllHealthHistory = { viewModel.getAllHealthHistoryForExport() },
-                        onRequestPermissions = { requestRequiredPermissions() }
-                    )
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        val movingRight = targetState.ordinal > initialState.ordinal
+                        val enterSlide = slideInHorizontally(
+                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> if (movingRight) fullWidth / 14 else -fullWidth / 14 }
+                        )
+                        val exitSlide = slideOutHorizontally(
+                            animationSpec = tween(160, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> if (movingRight) -fullWidth / 18 else fullWidth / 18 }
+                        )
+                        (enterSlide + fadeIn(tween(220))) togetherWith (exitSlide + fadeOut(tween(140)))
+                    },
+                    label = "bottom_tab_transition"
+                ) { tab ->
+                    when (tab) {
+                        BottomTab.DASHBOARD -> DashboardScreen(
+                            strings = strings,
+                            watchName = targetName,
+                            watchMac = targetMac,
+                            connectionState = connectionState,
+                            gloryChannelReady = gloryChannelReady,
+                            batteryLevel = batteryLevel,
+                            rssi = rssi,
+                            healthSnapshot = healthSnapshot,
+                            healthHistory = healthHistory,
+                            dailyStepGoal = dailyStepGoal,
+                            isSyncingHealth = isSyncingHealth,
+                            isBluetoothEnabled = isBluetoothEnabled,
+                            blePermissionGranted = permissionStatus.bleGranted,
+                            onConnectClick = { viewModel.connectTargetWatch() },
+                            onDisconnectClick = { viewModel.disconnectWatch() },
+                            onRefreshClick = { viewModel.refreshReadings() },
+                            onSyncHealthClick = { viewModel.syncHealthData() },
+                            onGetAllHealthHistory = { viewModel.getAllHealthHistoryForExport() },
+                            onRequestPermissions = { requestRequiredPermissions() }
+                        )
 
-                    BottomTab.CONTROL -> ControlScreen(
-                        strings = strings,
-                        isChannelReady = gloryChannelReady,
-                        keepAliveEnabled = keepAliveEnabled,
-                        autoReconnectEnabled = autoReconnectEnabled,
-                        autoSyncIntervalMinutes = autoSyncIntervalMinutes,
-                        autoSyncTimeDailyEnabled = autoSyncTimeDailyEnabled,
-                        remoteBroadcastEnabled = remoteBroadcastEnabled,
-                        lastRxHex = lastRxHex,
-                        notificationListenerGranted = notificationListenerGranted,
-                        smartNotifEnabled = smartNotifEnabled,
-                        whatsappKeywords = whatsappKeywords,
-                        phoneAlertsEnabled = phoneAlertsEnabled,
-                        lowBatteryThreshold = lowBatteryThreshold,
-                        highTempThresholdC = highTempThresholdC,
-                        lastSmartAlert = lastSmartAlert,
-                        onFindWatchClick = { viewModel.sendFindWatchCommand() },
-                        onSyncTimeClick = { viewModel.sendSyncTimeCommand() },
-                        onKeepAliveToggle = { viewModel.setKeepAliveEnabled(it) },
-                        onAutoReconnectToggle = { viewModel.setAutoReconnectEnabled(it) },
-                        onAutoSyncIntervalChange = { viewModel.setAutoSyncIntervalMinutes(it) },
-                        onAutoSyncTimeDailyToggle = { viewModel.setAutoSyncTimeDailyEnabled(it) },
-                        onRemoteBroadcastToggle = { viewModel.setRemoteBroadcastEnabled(it) },
-                        onOpenNotifAccessSettings = onOpenNotifAccessSettings,
-                        onSmartNotifToggle = { viewModel.setSmartNotifEnabled(it) },
-                        onWhatsappKeywordsChange = { viewModel.setWhatsappKeywords(it) },
-                        onPhoneAlertsToggle = { viewModel.setPhoneAlertsEnabled(it) },
-                        onLowBatteryThresholdChange = { viewModel.setLowBatteryThreshold(it) },
-                        onHighTempThresholdChange = { viewModel.setHighTempThresholdC(it) },
-                        onTestSmartAlertClick = { viewModel.sendTestSmartAlert() }
-                    )
+                        BottomTab.CONTROL -> ControlScreen(
+                            strings = strings,
+                            isChannelReady = gloryChannelReady,
+                            keepAliveEnabled = keepAliveEnabled,
+                            autoReconnectEnabled = autoReconnectEnabled,
+                            autoSyncIntervalMinutes = autoSyncIntervalMinutes,
+                            autoSyncTimeDailyEnabled = autoSyncTimeDailyEnabled,
+                            remoteBroadcastEnabled = remoteBroadcastEnabled,
+                            lastRxHex = lastRxHex,
+                            notificationListenerGranted = notificationListenerGranted,
+                            smartNotifEnabled = smartNotifEnabled,
+                            whatsappKeywords = whatsappKeywords,
+                            phoneAlertsEnabled = phoneAlertsEnabled,
+                            lowBatteryThreshold = lowBatteryThreshold,
+                            highTempThresholdC = highTempThresholdC,
+                            lastSmartAlert = lastSmartAlert,
+                            onFindWatchClick = { viewModel.sendFindWatchCommand() },
+                            onSyncTimeClick = { viewModel.sendSyncTimeCommand() },
+                            onKeepAliveToggle = { viewModel.setKeepAliveEnabled(it) },
+                            onAutoReconnectToggle = { viewModel.setAutoReconnectEnabled(it) },
+                            onAutoSyncIntervalChange = { viewModel.setAutoSyncIntervalMinutes(it) },
+                            onAutoSyncTimeDailyToggle = { viewModel.setAutoSyncTimeDailyEnabled(it) },
+                            onRemoteBroadcastToggle = { viewModel.setRemoteBroadcastEnabled(it) },
+                            onOpenNotifAccessSettings = onOpenNotifAccessSettings,
+                            onSmartNotifToggle = { viewModel.setSmartNotifEnabled(it) },
+                            onWhatsappKeywordsChange = { viewModel.setWhatsappKeywords(it) },
+                            onPhoneAlertsToggle = { viewModel.setPhoneAlertsEnabled(it) },
+                            onLowBatteryThresholdChange = { viewModel.setLowBatteryThreshold(it) },
+                            onHighTempThresholdChange = { viewModel.setHighTempThresholdC(it) },
+                            onTestSmartAlertClick = { viewModel.sendTestSmartAlert() }
+                        )
 
-                    BottomTab.LAB -> BleLabScreen(
-                        strings = strings,
-                        isScanning = isScanning,
-                        isChannelReady = gloryChannelReady,
-                        scannedDevices = scannedDevices,
-                        logs = logs,
-                        onToggleScan = { viewModel.toggleScan() },
-                        onSelectDevice = { viewModel.selectScannedDevice(it) },
-                        onSendHex = { viewModel.sendRawHexCommand(it) },
-                        onClearLogs = { viewModel.bleManager.clearLogs() }
-                    )
+                        BottomTab.LAB -> BleLabScreen(
+                            strings = strings,
+                            isScanning = isScanning,
+                            isChannelReady = gloryChannelReady,
+                            scannedDevices = scannedDevices,
+                            logs = logs,
+                            onToggleScan = { viewModel.toggleScan() },
+                            onSelectDevice = { viewModel.selectScannedDevice(it) },
+                            onSendHex = { viewModel.sendRawHexCommand(it) },
+                            onClearLogs = { viewModel.bleManager.clearLogs() }
+                        )
 
-                    BottomTab.SETTINGS -> SettingsScreen(
-                        strings = strings,
-                        watchName = targetName,
-                        watchMac = targetMac,
-                        discoveredServices = discoveredServices,
-                        language = language,
-                        themeMode = themeMode,
-                        dailyStepGoal = dailyStepGoal,
-                        permissionStatus = permissionStatus,
-                        updateState = updateState,
-                        cachedApkPath = cachedApkPath,
-                        onLanguageChange = { viewModel.setLanguage(it) },
-                        onThemeModeChange = { viewModel.setThemeMode(it) },
-                        onDailyStepGoalChange = { viewModel.setDailyStepGoal(it) },
-                        onRequestPermissions = { requestRequiredPermissions() },
-                        onOpenInstallSettings = onOpenInstallSettings,
-                        onOpenBatteryOptSettings = onOpenBatteryOptSettings,
-                        onCheckUpdate = { viewModel.checkForUpdates() },
-                        onStartDownload = { viewModel.startApkDownload(it) },
-                        onCancelDownload = { viewModel.cancelApkDownload() },
-                        onInstallApk = { viewModel.installApk(it) }
-                    )
+                        BottomTab.SETTINGS -> SettingsScreen(
+                            strings = strings,
+                            watchName = targetName,
+                            watchMac = targetMac,
+                            discoveredServices = discoveredServices,
+                            language = language,
+                            themeMode = themeMode,
+                            dailyStepGoal = dailyStepGoal,
+                            permissionStatus = permissionStatus,
+                            updateState = updateState,
+                            cachedApkPath = cachedApkPath,
+                            onLanguageChange = { viewModel.setLanguage(it) },
+                            onThemeModeChange = { viewModel.setThemeMode(it) },
+                            onDailyStepGoalChange = { viewModel.setDailyStepGoal(it) },
+                            onRequestPermissions = { requestRequiredPermissions() },
+                            onOpenInstallSettings = onOpenInstallSettings,
+                            onOpenBatteryOptSettings = onOpenBatteryOptSettings,
+                            onCheckUpdate = { viewModel.checkForUpdates() },
+                            onStartDownload = { viewModel.startApkDownload(it) },
+                            onCancelDownload = { viewModel.cancelApkDownload() },
+                            onInstallApk = { viewModel.installApk(it) }
+                        )
+                    }
                 }
             }
         }

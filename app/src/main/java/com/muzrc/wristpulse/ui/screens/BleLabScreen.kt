@@ -7,7 +7,13 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,15 +37,12 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -65,6 +69,10 @@ import com.muzrc.wristpulse.ble.GloryFitProtocol
 import com.muzrc.wristpulse.i18n.AppStrings
 import com.muzrc.wristpulse.model.BleLogEntry
 import com.muzrc.wristpulse.model.ScannedDevice
+import com.muzrc.wristpulse.ui.components.BouncyAssistChip
+import com.muzrc.wristpulse.ui.components.BouncyButton
+import com.muzrc.wristpulse.ui.components.BouncyOutlinedButton
+import com.muzrc.wristpulse.ui.components.PulsingStatusDot
 import com.muzrc.wristpulse.ui.theme.CyanSecondary
 import com.muzrc.wristpulse.ui.theme.DarkTerminalBg
 import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
@@ -87,6 +95,7 @@ fun BleLabScreen(
     onClearLogs: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     var hexInput by rememberSaveable { mutableStateOf("") }
     var hexError by rememberSaveable { mutableStateOf(false) }
 
@@ -99,7 +108,9 @@ fun BleLabScreen(
         // 1. Manual Hex Sender Card
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
@@ -136,14 +147,17 @@ fun BleLabScreen(
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                         )
 
-                        Button(
+                        BouncyButton(
                             onClick = {
                                 val ok = onSendHex(hexInput)
                                 hexError = !ok && GloryFitProtocol.parseHexString(hexInput) == null
                             },
                             enabled = isChannelReady && hexInput.isNotBlank(),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = CyanSecondary, contentColor = Color(0xFF042228)),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CyanSecondary,
+                                contentColor = Color(0xFF042228)
+                            ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
                         ) {
                             Icon(
@@ -168,21 +182,21 @@ fun BleLabScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        AssistChip(
+                        BouncyAssistChip(
                             onClick = {
                                 hexInput = GloryFitProtocol.toHexString(GloryFitProtocol.buildFindWatchPacket())
                                 hexError = false
                             },
                             label = { Text(strings.presetFindWatch, maxLines = 1) }
                         )
-                        AssistChip(
+                        BouncyAssistChip(
                             onClick = {
                                 hexInput = GloryFitProtocol.toHexString(GloryFitProtocol.buildSyncTimePacket())
                                 hexError = false
                             },
                             label = { Text(strings.presetSyncTime, maxLines = 1) }
                         )
-                        AssistChip(
+                        BouncyAssistChip(
                             onClick = {
                                 hexInput = GloryFitProtocol.toHexString(GloryFitProtocol.buildGetBatteryPacket())
                                 hexError = false
@@ -194,10 +208,18 @@ fun BleLabScreen(
             }
         }
 
-        // 2. Compact BLE Scanner Card
+        // 2. Compact BLE Scanner Card with Animated Color & Pulse
         item {
+            val scanBtnColor by animateColorAsState(
+                targetValue = if (isScanning) ErrorRed else EmeraldPrimary,
+                animationSpec = tween(260),
+                label = "scan_btn_color"
+            )
+
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
@@ -207,17 +229,25 @@ fun BleLabScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = strings.bleScanner,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Button(
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = strings.bleScanner,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (isScanning) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                PulsingStatusDot(
+                                    color = CyanSecondary,
+                                    active = true,
+                                    size = 6.dp
+                                )
+                            }
+                        }
+                        BouncyButton(
                             onClick = onToggleScan,
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isScanning) ErrorRed else EmeraldPrimary
-                            ),
+                            colors = ButtonDefaults.buttonColors(containerColor = scanBtnColor),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                         ) {
                             Icon(
@@ -260,7 +290,7 @@ fun BleLabScreen(
                                         fontFamily = FontFamily.Monospace
                                     )
                                 }
-                                OutlinedButton(
+                                BouncyOutlinedButton(
                                     onClick = { onSelectDevice(device) },
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
@@ -295,6 +325,7 @@ fun BleLabScreen(
                 ) {
                     TextButton(
                         onClick = {
+                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                             val formatted = formatBleLogsForExport(logs)
                             val clipboard =
                                 context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -311,6 +342,7 @@ fun BleLabScreen(
 
                     TextButton(
                         onClick = {
+                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                             val savedName = exportBleLogsToDownloads(context, logs)
                             val msg = if (savedName != null) {
                                 "${strings.logExportedMsg} $savedName"
@@ -328,7 +360,10 @@ fun BleLabScreen(
                     }
 
                     TextButton(
-                        onClick = onClearLogs,
+                        onClick = {
+                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                            onClearLogs()
+                        },
                         enabled = logs.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
@@ -340,7 +375,7 @@ fun BleLabScreen(
             }
         }
 
-        // 4. Compact Terminal Log Lines (No per-line card bloat)
+        // 4. Compact Terminal Log Lines
         if (logs.isEmpty()) {
             item {
                 Text(

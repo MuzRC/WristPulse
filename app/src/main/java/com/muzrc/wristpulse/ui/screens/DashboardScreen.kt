@@ -5,7 +5,16 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,31 +47,37 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muzrc.wristpulse.i18n.AppStrings
 import com.muzrc.wristpulse.model.ConnectionState
 import com.muzrc.wristpulse.model.HealthSnapshot
+import com.muzrc.wristpulse.ui.components.BouncyButton
+import com.muzrc.wristpulse.ui.components.BouncyOutlinedButton
+import com.muzrc.wristpulse.ui.components.SmoothProgressBar
+import com.muzrc.wristpulse.ui.components.SpinningIcon
+import com.muzrc.wristpulse.ui.components.TriggerSpinIcon
 import com.muzrc.wristpulse.ui.theme.CyanSecondary
 import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
 import com.muzrc.wristpulse.ui.theme.WarningAmber
@@ -95,6 +110,8 @@ fun DashboardScreen(
     onRequestPermissions: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    var refreshSpinKey by remember { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -115,9 +132,11 @@ fun DashboardScreen(
             )
         }
 
-        // Compact Watch Hero Card (Watch Info + Connect/Disconnect + Battery/Signal Strip)
+        // Compact Watch Hero Card
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
@@ -181,53 +200,66 @@ fun DashboardScreen(
                     ) {
                         if (connectionState == ConnectionState.CONNECTED) {
                             IconButton(
-                                onClick = onRefreshClick,
+                                onClick = {
+                                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                    refreshSpinKey++
+                                    onRefreshClick()
+                                },
                                 modifier = Modifier.size(36.dp)
                             ) {
-                                Icon(
+                                TriggerSpinIcon(
                                     imageVector = Icons.Default.Refresh,
                                     contentDescription = strings.btnRefresh,
+                                    triggerKey = refreshSpinKey,
                                     tint = CyanSecondary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
 
-                        if (connectionState == ConnectionState.CONNECTED ||
+                        val isActiveConn = connectionState == ConnectionState.CONNECTED ||
                             connectionState == ConnectionState.CONNECTING
-                        ) {
-                            OutlinedButton(
-                                onClick = onDisconnectClick,
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.BluetoothDisabled,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(strings.btnDisconnect, maxLines = 1, style = MaterialTheme.typography.labelMedium)
-                            }
-                        } else {
-                            Button(
-                                onClick = onConnectClick,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.BluetoothConnected,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    strings.btnConnect,
-                                    maxLines = 1,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                        AnimatedContent(
+                            targetState = isActiveConn,
+                            transitionSpec = {
+                                fadeIn(tween(200)) togetherWith fadeOut(tween(140))
+                            },
+                            label = "connect_btn_anim"
+                        ) { active ->
+                            if (active) {
+                                BouncyOutlinedButton(
+                                    onClick = onDisconnectClick,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.BluetoothDisabled,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(strings.btnDisconnect, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                }
+                            } else {
+                                BouncyButton(
+                                    onClick = onConnectClick,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.BluetoothConnected,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        strings.btnConnect,
+                                        maxLines = 1,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
@@ -267,14 +299,14 @@ fun DashboardScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        LinearProgressIndicator(
-                            progress = { ((batteryLevel ?: 0).coerceIn(0, 100)) / 100f },
+                        SmoothProgressBar(
+                            progress = ((batteryLevel ?: 0).coerceIn(0, 100)) / 100f,
+                            color = EmeraldPrimary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(5.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = EmeraldPrimary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                .clip(RoundedCornerShape(4.dp))
                         )
                     }
 
@@ -329,7 +361,7 @@ fun DashboardScreen(
             }
         }
 
-        // Health Overview Header + Compact Sync Button
+        // Health Overview Header + Animated Sync Button
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -357,43 +389,31 @@ fun DashboardScreen(
                 )
             }
 
-            Button(
+            BouncyButton(
                 onClick = onSyncHealthClick,
                 enabled = connectionState == ConnectionState.CONNECTED && gloryChannelReady && !isSyncingHealth,
                 shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CyanSecondary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CyanSecondary,
+                    contentColor = Color.Black,
+                    disabledContainerColor = if (isSyncingHealth) CyanSecondary.copy(alpha = 0.72f) else MaterialTheme.colorScheme.surfaceVariant,
+                    disabledContentColor = if (isSyncingHealth) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
+                ),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                if (isSyncingHealth) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = Color.Black
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        strings.syncingHealth,
-                        color = Color.Black,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Sync,
-                        contentDescription = null,
-                        tint = Color.Black,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        strings.btnSyncHealth,
-                        color = Color.Black,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
+                SpinningIcon(
+                    imageVector = Icons.Default.Sync,
+                    contentDescription = null,
+                    isSpinning = isSyncingHealth,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isSyncingHealth) strings.syncingHealth else strings.btnSyncHealth,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
             }
         }
 
@@ -501,7 +521,9 @@ private fun HealthHistoryCard(
     val maxSteps = (history.mapNotNull { it.steps }.maxOrNull() ?: 0).coerceAtLeast(1)
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
@@ -533,7 +555,7 @@ private fun HealthHistoryCard(
                     )
                 }
 
-                OutlinedButton(
+                BouncyOutlinedButton(
                     onClick = onExportCsvClick,
                     enabled = history.isNotEmpty(),
                     shape = RoundedCornerShape(10.dp),
@@ -594,14 +616,14 @@ private fun HealthHistoryCard(
                             )
                         }
 
-                        LinearProgressIndicator(
-                            progress = { stepFraction },
+                        SmoothProgressBar(
+                            progress = stepFraction,
+                            color = EmeraldPrimary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(5.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = EmeraldPrimary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                .clip(RoundedCornerShape(4.dp))
                         )
 
                         Text(
@@ -720,22 +742,30 @@ private fun HealthMetricCard(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
+            AnimatedContent(
+                targetState = value,
+                transitionSpec = {
+                    fadeIn(tween(240)) togetherWith fadeOut(tween(150))
+                },
+                label = "metric_value_anim"
+            ) { animatedVal ->
+                Text(
+                    text = animatedVal,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
             if (progress != null) {
                 Spacer(modifier = Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
+                SmoothProgressBar(
+                    progress = progress,
+                    color = iconTint,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = iconTint,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        .clip(RoundedCornerShape(4.dp))
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -769,7 +799,7 @@ private fun WarningBanner(
             }
             if (actionLabel != null && onAction != null) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Button(
+                BouncyButton(
                     onClick = onAction,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = WarningAmber)

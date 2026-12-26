@@ -1,6 +1,15 @@
 package com.muzrc.wristpulse.ui.screens
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,25 +31,19 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Watch
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,6 +64,11 @@ import com.muzrc.wristpulse.model.AppLanguage
 import com.muzrc.wristpulse.model.AppThemeMode
 import com.muzrc.wristpulse.model.GattServiceInfo
 import com.muzrc.wristpulse.model.PermissionStatus
+import com.muzrc.wristpulse.ui.components.AnimatedExpandChevron
+import com.muzrc.wristpulse.ui.components.BouncyButton
+import com.muzrc.wristpulse.ui.components.BouncyFilterChip
+import com.muzrc.wristpulse.ui.components.BouncyOutlinedButton
+import com.muzrc.wristpulse.ui.components.SmoothProgressBar
 import com.muzrc.wristpulse.ui.theme.CyanSecondary
 import com.muzrc.wristpulse.ui.theme.EmeraldPrimary
 import com.muzrc.wristpulse.ui.theme.ErrorRed
@@ -91,6 +100,7 @@ fun SettingsScreen(
     onCancelDownload: () -> Unit,
     onInstallApk: (String) -> Unit
 ) {
+    val view = LocalView.current
     val grantedCount = listOf(
         permissionStatus.bleGranted,
         permissionStatus.notificationsGranted,
@@ -111,7 +121,9 @@ fun SettingsScreen(
     ) {
         // 1. Compact In-App Updater Card (Manual check, screen-off download, auto-install, anti-freeze)
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
@@ -153,7 +165,7 @@ fun SettingsScreen(
 
                 when (updateState) {
                     is UpdateState.Idle -> {
-                        Button(
+                        BouncyButton(
                             onClick = onCheckUpdate,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -205,7 +217,10 @@ fun SettingsScreen(
                                 )
                             }
                             TextButton(
-                                onClick = onCheckUpdate,
+                                onClick = {
+                                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                    onCheckUpdate()
+                                },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(strings.btnRefresh, maxLines = 1)
@@ -228,7 +243,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Button(
+                        BouncyButton(
                             onClick = { onStartDownload(info) },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -264,14 +279,14 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold
                         )
 
-                        LinearProgressIndicator(
-                            progress = { (updateState.progressPercent.coerceIn(0, 100)) / 100f },
+                        SmoothProgressBar(
+                            progress = (updateState.progressPercent.coerceIn(0, 100)) / 100f,
+                            color = CyanSecondary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = CyanSecondary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                .clip(RoundedCornerShape(4.dp))
                         )
 
                         Text(
@@ -280,7 +295,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
-                        OutlinedButton(
+                        BouncyOutlinedButton(
                             onClick = onCancelDownload,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
@@ -307,7 +322,7 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Button(
+                        BouncyButton(
                             onClick = { onInstallApk(updateState.apkPath) },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -334,7 +349,7 @@ fun SettingsScreen(
                                 color = ErrorRed
                             )
                         }
-                        OutlinedButton(
+                        BouncyOutlinedButton(
                             onClick = onCheckUpdate,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
@@ -345,7 +360,7 @@ fun SettingsScreen(
                 }
 
                 if (cachedApkPath != null && updateState !is UpdateState.ReadyToInstall && updateState !is UpdateState.Downloading) {
-                    OutlinedButton(
+                    BouncyOutlinedButton(
                         onClick = { onInstallApk(cachedApkPath) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
@@ -358,7 +373,7 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Unified Preferences & Display Card (Step Goal + Language + Theme)
+        // 2. Unified Preferences & Display Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -378,7 +393,6 @@ fun SettingsScreen(
                     )
                 }
 
-                // Step Goal (6K / 8K / 10K / 12K — never wraps!)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = strings.stepGoalTitle,
@@ -395,7 +409,7 @@ fun SettingsScreen(
                             10_000 to "10K",
                             12_000 to "12K"
                         ).forEach { (goal, label) ->
-                            FilterChip(
+                            BouncyFilterChip(
                                 selected = dailyStepGoal == goal,
                                 onClick = { onDailyStepGoalChange(goal) },
                                 label = { Text(label, maxLines = 1, softWrap = false) }
@@ -406,7 +420,6 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // Language
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = strings.languageLabel,
@@ -414,12 +427,12 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
+                        BouncyFilterChip(
                             selected = language == AppLanguage.BM,
                             onClick = { onLanguageChange(AppLanguage.BM) },
                             label = { Text("Bahasa Melayu", maxLines = 1) }
                         )
-                        FilterChip(
+                        BouncyFilterChip(
                             selected = language == AppLanguage.EN,
                             onClick = { onLanguageChange(AppLanguage.EN) },
                             label = { Text("English", maxLines = 1) }
@@ -429,7 +442,6 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // Theme
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = strings.themeLabel,
@@ -437,17 +449,17 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
+                        BouncyFilterChip(
                             selected = themeMode == AppThemeMode.DARK,
                             onClick = { onThemeModeChange(AppThemeMode.DARK) },
                             label = { Text(strings.themeDark, maxLines = 1) }
                         )
-                        FilterChip(
+                        BouncyFilterChip(
                             selected = themeMode == AppThemeMode.LIGHT,
                             onClick = { onThemeModeChange(AppThemeMode.LIGHT) },
                             label = { Text(strings.themeLight, maxLines = 1) }
                         )
-                        FilterChip(
+                        BouncyFilterChip(
                             selected = themeMode == AppThemeMode.SYSTEM,
                             onClick = { onThemeModeChange(AppThemeMode.SYSTEM) },
                             label = { Text(strings.themeSystem, maxLines = 1) }
@@ -457,9 +469,11 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Smart Collapsible Permissions Card (Collapsed to 1 row when 4/4 granted!)
+        // 3. Smart Collapsible Permissions Card
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
@@ -467,7 +481,12 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { permsExpanded = !permsExpanded },
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                            permsExpanded = !permsExpanded
+                        }
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -494,15 +513,18 @@ fun SettingsScreen(
                             maxLines = 1
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = if (permsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null,
+                        AnimatedExpandChevron(
+                            expanded = permsExpanded,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                AnimatedVisibility(visible = permsExpanded) {
+                AnimatedVisibility(
+                    visible = permsExpanded,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                    exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+                ) {
                     Column(
                         modifier = Modifier.padding(top = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -536,7 +558,7 @@ fun SettingsScreen(
 
                         if (!permissionStatus.bleGranted || !permissionStatus.notificationsGranted) {
                             Spacer(modifier = Modifier.height(2.dp))
-                            Button(
+                            BouncyButton(
                                 onClick = onRequestPermissions,
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
@@ -552,7 +574,9 @@ fun SettingsScreen(
 
         // 4. Device Info + Collapsible GATT Services + Compact About Footer
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
@@ -593,7 +617,12 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { gattExpanded = !gattExpanded },
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                gattExpanded = !gattExpanded
+                            }
+                            .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -603,15 +632,18 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Icon(
-                            imageVector = if (gattExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null,
+                        AnimatedExpandChevron(
+                            expanded = gattExpanded,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    AnimatedVisibility(visible = gattExpanded) {
+                    AnimatedVisibility(
+                        visible = gattExpanded,
+                        enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                        exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             discoveredServices.forEach { svc ->
                                 Text(
@@ -644,6 +676,7 @@ private fun PermissionRow(
     strings: AppStrings,
     onAction: () -> Unit
 ) {
+    val view = LocalView.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -672,7 +705,10 @@ private fun PermissionRow(
             }
         } else {
             TextButton(
-                onClick = onAction,
+                onClick = {
+                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    onAction()
+                },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Icon(

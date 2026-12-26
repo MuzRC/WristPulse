@@ -57,7 +57,7 @@ Broadcast Automasi (MacroDroid):
 - Amaran Pintar: com.muzrc.wristpulse.SMART_ALERT_EVENT (Extras: "source", "title", "body", "mac")
 
 Semakan Sistem In-App Updater (Peraturan 8 - DISAHKAN):
-- Butang manual "Semak Kemaskini" + "Muat Turun" + "Pasang APK Tersimpan" kekal dalam SettingsScreen.kt (versi padat Fasa 7).
+- Butang manual "Semak Kemaskini" + "Muat Turun" + "Pasang APK Tersimpan" kekal dalam SettingsScreen.kt (dengan animasi butang anjal & bar muat turun licin Fasa 8).
 - ApkDownloadService.kt jalankan muat turun berterusan di Foreground Service walaupun skrin dimatikan.
 - ApkInstaller.kt laksana auto-install satu kali (tryAutoInstall) selepas muat turun selesai & elak aplikasi membeku (install freeze).
 
@@ -66,7 +66,7 @@ AMARAN KERAS:
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 7)
+2. STRUKTUR DIREKTORI SEMASA (FASA 8)
 ------------------------------------------------------------
 WristPulse/
 ├── .github/
@@ -101,6 +101,8 @@ WristPulse/
         │   │   ├── BleForegroundService.kt
         │   │   └── WatchNotificationListenerService.kt
         │   ├── ui/
+        │   │   ├── components/
+        │   │   │   └── MotionComponents.kt
         │   │   ├── screens/
         │   │   │   ├── BleLabScreen.kt
         │   │   │   ├── ControlScreen.kt
@@ -146,30 +148,28 @@ WristPulse/
 - FASA 5: Auto-Reconnect BLE (backoff selamat), Auto-Sync Masa Harian (A3), Auto-Sync Kesihatan Berkala (Mati/30m/1j/2j), & eksport sejarah kesihatan (.csv) ke folder Download.
 - FASA 6: Sasaran Langkah Harian (6k/8k/10k/12k) + bar kemajuan Dashboard, izin REQUEST_IGNORE_BATTERY_OPTIMIZATIONS & pintasan Pengoptimuman Bateri di SettingsScreen.kt & MainActivity.kt.
 - FASA 4C.3: Protokol rasmi Cari Jam (AB00000001020701 -> AB00), enjin notifikasi berangkai rasmi C5 + AB00000001010000 (UTF-16BE + tapis emoji + ACK watchdog), serta penghurai masa nyata F7-03 (nadi auto), 34-11/34-00 (SpO2 langsung), & B1 (langkah jam semasa).
-- FASA 7 (Rombakan UI Ringkas & Moden):
-  * Theme.kt: Selaraskan warna Material 3 (primaryContainer, secondaryContainer, outline) kepada hijau emerald/cyan — tiada lagi warna ungu kelabu lalai pada cip aktif dan bar navigasi bawah.
-  * MainActivity.kt: Tambah pil status sambungan & bateri secara langsung pada TopAppBar supaya kelihatan di semua tab.
-  * DashboardScreen.kt: Padatkan kad utama jam (gabung info peranti, butang Sambung/Putus, serta jalur bateri & isyarat), ganti label teknikal 34FA/3101 kepada "Oksigen Darah" & "Jumlah Tidur", dan kemaskan bar sejarah 7 hari.
-  * ControlScreen.kt: Gabung Keep-Alive + Auto-Reconnect + Auto-Sync dalam satu kad "Sambungan & Segerak", guna pendedahan berperingkat (AnimatedVisibility) untuk kotak kata kunci WhatsApp & had bateri/suhu, lipat MacroDroid secara lalai, dan pastikan semua butang sebaris kemas.
-  * BleLabScreen.kt: Rombak paparan log kepada gaya terminal gelap padat (tiada kad bertindih setiap baris), susun semula penghantar hex bersama butang pratetap Getar/Masa/Bateri, dan pendekkan label butang supaya tiada pemotongan dua baris.
-  * SettingsScreen.kt: Gabung Sasaran Langkah (6K/8K/10K/12K) + Bahasa + Tema dalam satu kad "Keutamaan & Paparan", jadikan Status Izin boleh lipat (automatik lipat 1 baris bila 4/4 sedia), lipat senarai Servis GATT, dan kekalkan semua fungsi In-App Updater.
-  * AppStrings.kt: Ringkaskan teks UI dwi-bahasa (BM/EN) dan buang jargon hex daripada skrin penggunaan harian.
+- FASA 7: Rombakan UI ringkas & moden dengan tema emerald/cyan seragam, pil status langsung di TopAppBar, kad padat, pendedahan berperingkat, log gaya terminal gelap, dan lipatan pintar untuk Izin & Servis GATT.
+- FASA 8 (Animasi & Gerak Balas UI):
+  * Tambah ui/components/MotionComponents.kt: BouncyButton, BouncyOutlinedButton, BouncyFilterChip, BouncyAssistChip (spring scale bounce + haptic CLOCK_TICK), PulsingStatusDot, AnimatedExpandChevron (putaran 180°), SmoothProgressBar, SpinningIcon, TriggerSpinIcon, dan WiggleIcon.
+  * MainActivity.kt: Titik status berdenyut (PulsingStatusDot) + warna pil mengalir + peralihan tab berarah (AnimatedContent slide+fade) + haptic pada bar navigasi.
+  * DashboardScreen.kt: Butang anjal Sambung/Putus & Segerak, ikon Segerak & Muat Semula berpusing licin, nilai kesihatan AnimatedContent, dan bar kemajuan bateri/langkah/sejarah mengalir lembut (SmoothProgressBar).
+  * ControlScreen.kt: Ikon Cari Jam bergoyang (WiggleIcon), ikon Selaras Masa berpusing 360° (TriggerSpinIcon), pil saluran berdenyut, cip anjal, serta kad lipat & suis bersyarat lebih licin (animateContentSize + AnimatedExpandChevron).
+  * BleLabScreen.kt: Butang Imbas bertukar warna licin bersama denyut aktif, butang Hantar & cip pratetap anjal.
+  * SettingsScreen.kt: Butang & cip anjal di semua kawalan, bar muat turun APK mengalir licin, dan anak panah lipat Izin & Servis GATT berpusing lembut (semua fungsi In-App Updater kekal penuh).
 
 [SEDANG DILAKSANAKAN]
-- Ujian lapangan penuh Fasa 7 (semak kekemasan UI mod gelap/cerah & BM/EN) bersama ujian protokol Fasa 4C.3 (Cari Jam AB, Notifikasi C5+AB, bacaan masa nyata).
+- Ujian lapangan Fasa 8 (rasa tindak balas animasi & haptic semua tab pada telefon) bersama ujian protokol Fasa 4C.3 (Cari Jam AB, Notifikasi C5+AB, bacaan masa nyata).
 
 [DALAM PERANCANGAN]
-- FASA 8 (Pilihan selepas ujian Fasa 7): Penambahbaikan lanjut ikut maklum balas penggunaan harian (cth. sokongan notifikasi app tambahan selain WhatsApp atau graf trend kesihatan).
+- FASA 9 (Pilihan selepas ujian Fasa 8): Ciri tambahan ikut keperluan harian (cth. notifikasi app lain selain WhatsApp, atau graf trend kesihatan mingguan).
 
 ------------------------------------------------------------
-4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 7)
+4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 8)
 ------------------------------------------------------------
 [DITAMBAH]
-- Tiada
+- app/src/main/java/com/muzrc/wristpulse/ui/components/MotionComponents.kt
 
 [DIUBAH]
-- app/src/main/java/com/muzrc/wristpulse/ui/theme/Theme.kt
-- app/src/main/java/com/muzrc/wristpulse/i18n/AppStrings.kt
 - app/src/main/java/com/muzrc/wristpulse/MainActivity.kt
 - app/src/main/java/com/muzrc/wristpulse/ui/screens/DashboardScreen.kt
 - app/src/main/java/com/muzrc/wristpulse/ui/screens/ControlScreen.kt
