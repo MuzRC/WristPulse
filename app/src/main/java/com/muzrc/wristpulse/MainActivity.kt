@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -58,7 +57,6 @@ import com.muzrc.wristpulse.model.BottomTab
 import com.muzrc.wristpulse.model.ConnectionState
 import com.muzrc.wristpulse.service.WatchNotificationListenerService
 import com.muzrc.wristpulse.ui.components.PulsingStatusDot
-import com.muzrc.wristpulse.ui.screens.BleLabScreen
 import com.muzrc.wristpulse.ui.screens.ControlScreen
 import com.muzrc.wristpulse.ui.screens.DashboardScreen
 import com.muzrc.wristpulse.ui.screens.SettingsScreen
@@ -157,6 +155,9 @@ private fun WristPulseApp(
 
     val strings = StringsProvider.forLanguage(language)
 
+    // Normalize legacy BottomTab.LAB state into SETTINGS
+    val effectiveTab = if (selectedTab == BottomTab.LAB) BottomTab.SETTINGS else selectedTab
+
     // Safe one-shot auto-install when download finishes (or when user returns after screen-off download)
     LaunchedEffect(updateState) {
         val ready = updateState as? UpdateState.ReadyToInstall ?: return@LaunchedEffect
@@ -185,7 +186,7 @@ private fun WristPulseApp(
     }
 
     fun selectTabWithHaptic(tab: BottomTab) {
-        if (selectedTab != tab) {
+        if (effectiveTab != tab) {
             runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
             viewModel.selectTab(tab)
         }
@@ -262,25 +263,19 @@ private fun WristPulseApp(
                     tonalElevation = 0.dp
                 ) {
                     NavigationBarItem(
-                        selected = selectedTab == BottomTab.DASHBOARD,
+                        selected = effectiveTab == BottomTab.DASHBOARD,
                         onClick = { selectTabWithHaptic(BottomTab.DASHBOARD) },
                         icon = { Icon(Icons.Default.Dashboard, contentDescription = strings.tabDashboard) },
                         label = { Text(strings.tabDashboard, maxLines = 1) }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == BottomTab.CONTROL,
+                        selected = effectiveTab == BottomTab.CONTROL,
                         onClick = { selectTabWithHaptic(BottomTab.CONTROL) },
                         icon = { Icon(Icons.Default.Tune, contentDescription = strings.tabControl) },
                         label = { Text(strings.tabControl, maxLines = 1) }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == BottomTab.LAB,
-                        onClick = { selectTabWithHaptic(BottomTab.LAB) },
-                        icon = { Icon(Icons.Default.Terminal, contentDescription = strings.tabLab) },
-                        label = { Text(strings.tabLab, maxLines = 1) }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == BottomTab.SETTINGS,
+                        selected = effectiveTab == BottomTab.SETTINGS,
                         onClick = { selectTabWithHaptic(BottomTab.SETTINGS) },
                         icon = { Icon(Icons.Default.Settings, contentDescription = strings.tabSettings) },
                         label = { Text(strings.tabSettings, maxLines = 1) }
@@ -290,7 +285,7 @@ private fun WristPulseApp(
         ) { innerPadding ->
             Box(modifier = Modifier.padding(innerPadding)) {
                 AnimatedContent(
-                    targetState = selectedTab,
+                    targetState = effectiveTab,
                     transitionSpec = {
                         val movingRight = targetState.ordinal > initialState.ordinal
                         val enterSlide = slideInHorizontally(
@@ -360,19 +355,7 @@ private fun WristPulseApp(
                             onTestSmartAlertClick = { viewModel.sendTestSmartAlert() }
                         )
 
-                        BottomTab.LAB -> BleLabScreen(
-                            strings = strings,
-                            isScanning = isScanning,
-                            isChannelReady = gloryChannelReady,
-                            scannedDevices = scannedDevices,
-                            logs = logs,
-                            onToggleScan = { viewModel.toggleScan() },
-                            onSelectDevice = { viewModel.selectScannedDevice(it) },
-                            onSendHex = { viewModel.sendRawHexCommand(it) },
-                            onClearLogs = { viewModel.bleManager.clearLogs() }
-                        )
-
-                        BottomTab.SETTINGS -> SettingsScreen(
+                        BottomTab.SETTINGS, BottomTab.LAB -> SettingsScreen(
                             strings = strings,
                             watchName = targetName,
                             watchMac = targetMac,
@@ -383,6 +366,10 @@ private fun WristPulseApp(
                             permissionStatus = permissionStatus,
                             updateState = updateState,
                             cachedApkPath = cachedApkPath,
+                            isScanning = isScanning,
+                            isChannelReady = gloryChannelReady,
+                            scannedDevices = scannedDevices,
+                            logs = logs,
                             onLanguageChange = { viewModel.setLanguage(it) },
                             onThemeModeChange = { viewModel.setThemeMode(it) },
                             onDailyStepGoalChange = { viewModel.setDailyStepGoal(it) },
@@ -392,7 +379,11 @@ private fun WristPulseApp(
                             onCheckUpdate = { viewModel.checkForUpdates() },
                             onStartDownload = { viewModel.startApkDownload(it) },
                             onCancelDownload = { viewModel.cancelApkDownload() },
-                            onInstallApk = { viewModel.installApk(it) }
+                            onInstallApk = { viewModel.installApk(it) },
+                            onToggleScan = { viewModel.toggleScan() },
+                            onSelectDevice = { viewModel.selectScannedDevice(it) },
+                            onSendHex = { viewModel.sendRawHexCommand(it) },
+                            onClearLogs = { viewModel.bleManager.clearLogs() }
                         )
                     }
                 }

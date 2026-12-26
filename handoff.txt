@@ -39,7 +39,7 @@ UUID Penting:
 - CCCD Descriptor : 00002902-0000-1000-8000-00805f9b34fb (0x2902)
 
 Arahan Disahkan dari Log Rasmi GloryFit (20261225.log) & Eksport WristPulse (BLE4 = 0x33F1/0x33F2):
-- Bateri      : TX A2 -> RX A2 XX (cth: A2-34 = 52%, A2-11 = 17%) (DISAHKAN)
+- Bateri      : TX A2 -> RX A2 XX (cth: A2-54-01 = 84%, A2-34 = 52%) (DISAHKAN)
 - Firmware    : TX A1 -> RX A1 + ASCII (RH281LKQMV008721) (DISAHKAN)
 - Selaras Masa: TX A3 YYYY(BE) MM DD HH mm ss -> RX echo A3 YYYY MM DD HH mm ss (DISAHKAN)
 - Langkah     : TX B2FA -> RX B2 YYYY MM DD HH steps_hi steps_lo ... hingga B2FD14 (DISAHKAN, segerak berjujukan)
@@ -49,7 +49,7 @@ Arahan Disahkan dari Log Rasmi GloryFit (20261225.log) & Eksport WristPulse (BLE
 - SpO2 Batch  : TX 34FA -> RX 34FA YYYY MM DD HH 00 [SpO2...] (DISAHKAN)
 - SpO2 Live   : RX 3411 (mula ukur) -> RX 340000XX (cth: 34000063 = 99%) (DISAHKAN)
 - Tidur       : TX 3101 -> RX 3101 YYYY MM DD ... hingga 3102 (DISAHKAN)
-- Cari Jam    : TX AB00000001020701 -> RX AB00 (DISAHKAN dari GloryFit commandType=33)
+- Cari Jam    : TX AB00000001020701 -> RX AB00 (DISAHKAN & LULUS UJIAN LAPANGAN)
 - Notifikasi  : TX C5 [SEQ] [07 LEN UTF-16BE, pecah 18 bait/paket] -> RX C5[SEQ] -> TX C5FD -> RX C5FD07[LEN] -> TX AB00000001010000 -> RX AB00 (DISAHKAN dari GloryFit commandType=36+58)
 
 Broadcast Automasi (MacroDroid):
@@ -57,7 +57,7 @@ Broadcast Automasi (MacroDroid):
 - Amaran Pintar: com.muzrc.wristpulse.SMART_ALERT_EVENT (Extras: "source", "title", "body", "mac")
 
 Semakan Sistem In-App Updater (Peraturan 8 - DISAHKAN):
-- Butang manual "Semak Kemaskini" + "Muat Turun" + "Pasang APK Tersimpan" kekal dalam SettingsScreen.kt (dengan animasi butang anjal & bar muat turun licin Fasa 8).
+- Butang manual "Semak Kemaskini" + "Muat Turun" + "Pasang APK Tersimpan" kekal di kedudukan utama dalam SettingsScreen.kt.
 - ApkDownloadService.kt jalankan muat turun berterusan di Foreground Service walaupun skrin dimatikan.
 - ApkInstaller.kt laksana auto-install satu kali (tryAutoInstall) selepas muat turun selesai & elak aplikasi membeku (install freeze).
 
@@ -66,7 +66,7 @@ AMARAN KERAS:
 - Pastikan app GloryFit asal di-Force Stop sebelum sambung dari WristPulse.
 
 ------------------------------------------------------------
-2. STRUKTUR DIREKTORI SEMASA (FASA 8)
+2. STRUKTUR DIREKTORI SEMASA (FASA 9)
 ------------------------------------------------------------
 WristPulse/
 ├── .github/
@@ -141,38 +141,36 @@ WristPulse/
 - FASA 3: Sistem In-App Updater (UpdateManager, ApkDownloadService, ApkInstaller, FileProvider) & GitHub Actions workflow.
 - FIX PROTOKOL BATERI & MASA: Bacaan bateri A2, penyelarasan masa 8-bait A3, auto-hantar A2 selepas NOTIFY 0x33F2, penghurai firmware A1.
 - FASA 4A: Penghurai & arahan kesihatan (B2FA, F7FA, 34FA, 3101), pangkalan data offline SQLite (HealthDatabaseHelper.kt), DashboardScreen grid 2x2 + butang Segerak Kesihatan, serta naik taraf In-App Updater (muat turun skrin padam + auto-install satu-kali + anti-freeze).
-- FASA 4A.1: Tambah butang Salin Log dan Eksport .txt ke folder Download (MediaStore.Downloads) dalam tab Konsol BLE (BleLabScreen.kt).
+- FASA 4A.1: Tambah butang Salin Log dan Eksport .txt ke folder Download (MediaStore.Downloads) dalam Konsol BLE.
 - FASA 4B: WatchNotificationListenerService.kt (tapis WhatsApp ikut kata kunci), pemantau bateri rendah & suhu telefon tinggi dalam BleForegroundService.kt, dispatchSmartAlert(), dan panel penuh Notifikasi Pintar di ControlScreen.kt.
 - FASA 4C.1: Paparan sejarah kesihatan 7 hari pada DashboardScreen.kt & penapis tarikh langkah B2FA.
 - FASA 4C.2: Segerak Kesihatan Berjujukan (Sequential Sync State Machine) dalam BleManager.kt & simpanan sejarah berbilang hari mengikut tarikh sebenar dalam HealthDatabaseHelper.kt.
 - FASA 5: Auto-Reconnect BLE (backoff selamat), Auto-Sync Masa Harian (A3), Auto-Sync Kesihatan Berkala (Mati/30m/1j/2j), & eksport sejarah kesihatan (.csv) ke folder Download.
 - FASA 6: Sasaran Langkah Harian (6k/8k/10k/12k) + bar kemajuan Dashboard, izin REQUEST_IGNORE_BATTERY_OPTIMIZATIONS & pintasan Pengoptimuman Bateri di SettingsScreen.kt & MainActivity.kt.
-- FASA 4C.3: Protokol rasmi Cari Jam (AB00000001020701 -> AB00), enjin notifikasi berangkai rasmi C5 + AB00000001010000 (UTF-16BE + tapis emoji + ACK watchdog), serta penghurai masa nyata F7-03 (nadi auto), 34-11/34-00 (SpO2 langsung), & B1 (langkah jam semasa).
+- FASA 4C.3: Protokol rasmi Cari Jam (AB00000001020701 -> AB00, lulus ujian lapangan), enjin notifikasi berangkai rasmi C5 + AB00000001010000 (UTF-16BE + tapis emoji + ACK watchdog), serta penghurai masa nyata F7-03 (nadi auto), 34-11/34-00 (SpO2 langsung), & B1 (langkah jam semasa).
 - FASA 7: Rombakan UI ringkas & moden dengan tema emerald/cyan seragam, pil status langsung di TopAppBar, kad padat, pendedahan berperingkat, log gaya terminal gelap, dan lipatan pintar untuk Izin & Servis GATT.
-- FASA 8 (Animasi & Gerak Balas UI):
-  * Tambah ui/components/MotionComponents.kt: BouncyButton, BouncyOutlinedButton, BouncyFilterChip, BouncyAssistChip (spring scale bounce + haptic CLOCK_TICK), PulsingStatusDot, AnimatedExpandChevron (putaran 180°), SmoothProgressBar, SpinningIcon, TriggerSpinIcon, dan WiggleIcon.
-  * MainActivity.kt: Titik status berdenyut (PulsingStatusDot) + warna pil mengalir + peralihan tab berarah (AnimatedContent slide+fade) + haptic pada bar navigasi.
-  * DashboardScreen.kt: Butang anjal Sambung/Putus & Segerak, ikon Segerak & Muat Semula berpusing licin, nilai kesihatan AnimatedContent, dan bar kemajuan bateri/langkah/sejarah mengalir lembut (SmoothProgressBar).
-  * ControlScreen.kt: Ikon Cari Jam bergoyang (WiggleIcon), ikon Selaras Masa berpusing 360° (TriggerSpinIcon), pil saluran berdenyut, cip anjal, serta kad lipat & suis bersyarat lebih licin (animateContentSize + AnimatedExpandChevron).
-  * BleLabScreen.kt: Butang Imbas bertukar warna licin bersama denyut aktif, butang Hantar & cip pratetap anjal.
-  * SettingsScreen.kt: Butang & cip anjal di semua kawalan, bar muat turun APK mengalir licin, dan anak panah lipat Izin & Servis GATT berpusing lembut (semua fungsi In-App Updater kekal penuh).
+- FASA 8: Animasi butang & cip anjal (spring bounce + haptic), titik status berdenyut (PulsingStatusDot), ikon Segerak/Refresh berpusing, ikon Cari Jam bergoyang, bar kemajuan mengalir licin, dan peralihan tab berarah.
+- FASA 9 (3 Tab Harian Bersih — Konsol & Pengimbas Masuk Tetapan):
+  * MainActivity.kt: Permudah bar navigasi bawah kepada 3 tab harian (Utama, Kawalan, Tetapan) supaya paparan lebih kemas seperti app jam pintar komersial.
+  * BleLabScreen.kt: Tukar kepada komponen modular BleScannerInlineSection & BleDeveloperToolsCard (boleh lipat, lalai terlipat) dengan 4 pratetap Hex (Getar, Masa, Bateri, FW) serta Terminal Log terhad kepada 12 baris terkini secara lalai (dengan butang Lihat 50 terkini / Ringkaskan, manakala Salin & Eksport .txt kekal eksport semua log).
+  * SettingsScreen.kt: Masukkan Pengimbas BLE boleh lipat ("Imbas & Tukar Jam") dalam kad Peranti & Tentang, dan letakkan kad Alat Pembangun (Hex & Log) secara terlipat di bawah sekali (semua fungsi In-App Updater kekal penuh).
+  * AppStrings.kt: Tambah label dwi-bahasa (BM/EN) untuk Alat Pembangun, Imbas & Tukar Jam, pratetap FW, dan kawalan had paparan log.
 
 [SEDANG DILAKSANAKAN]
-- Ujian lapangan Fasa 8 (rasa tindak balas animasi & haptic semua tab pada telefon) bersama ujian protokol Fasa 4C.3 (Cari Jam AB, Notifikasi C5+AB, bacaan masa nyata).
+- Ujian harian Fasa 9 (navigasi 3 tab, Pengimbas BLE & Alat Pembangun terlipat dalam Tetapan, serta had paparan 12/50 baris log).
 
 [DALAM PERANCANGAN]
-- FASA 9 (Pilihan selepas ujian Fasa 8): Ciri tambahan ikut keperluan harian (cth. notifikasi app lain selain WhatsApp, atau graf trend kesihatan mingguan).
+- FASA 10 (Pilihan selepas penggunaan harian): Ciri tambahan ikut keperluan pengguna (cth. notifikasi app tambahan selain WhatsApp atau graf trend kesihatan mingguan).
 
 ------------------------------------------------------------
-4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 8)
+4. REKOD PERUBAHAN STRUKTUR FAIL (FASA 9)
 ------------------------------------------------------------
 [DITAMBAH]
-- app/src/main/java/com/muzrc/wristpulse/ui/components/MotionComponents.kt
+- Tiada
 
 [DIUBAH]
+- app/src/main/java/com/muzrc/wristpulse/i18n/AppStrings.kt
 - app/src/main/java/com/muzrc/wristpulse/MainActivity.kt
-- app/src/main/java/com/muzrc/wristpulse/ui/screens/DashboardScreen.kt
-- app/src/main/java/com/muzrc/wristpulse/ui/screens/ControlScreen.kt
 - app/src/main/java/com/muzrc/wristpulse/ui/screens/BleLabScreen.kt
 - app/src/main/java/com/muzrc/wristpulse/ui/screens/SettingsScreen.kt
 - handoff.txt

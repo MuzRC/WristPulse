@@ -9,25 +9,27 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothSearching
@@ -69,6 +71,7 @@ import com.muzrc.wristpulse.ble.GloryFitProtocol
 import com.muzrc.wristpulse.i18n.AppStrings
 import com.muzrc.wristpulse.model.BleLogEntry
 import com.muzrc.wristpulse.model.ScannedDevice
+import com.muzrc.wristpulse.ui.components.AnimatedExpandChevron
 import com.muzrc.wristpulse.ui.components.BouncyAssistChip
 import com.muzrc.wristpulse.ui.components.BouncyButton
 import com.muzrc.wristpulse.ui.components.BouncyOutlinedButton
@@ -82,51 +85,203 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val COMPACT_LOG_LIMIT = 12
+private const val EXPANDED_LOG_LIMIT = 50
+
+/**
+ * Compact inline BLE Scanner section embedded inside the Device card in SettingsScreen.
+ */
 @Composable
-fun BleLabScreen(
+fun BleScannerInlineSection(
     strings: AppStrings,
     isScanning: Boolean,
-    isChannelReady: Boolean,
     scannedDevices: List<ScannedDevice>,
-    logs: List<BleLogEntry>,
     onToggleScan: () -> Unit,
-    onSelectDevice: (ScannedDevice) -> Unit,
+    onSelectDevice: (ScannedDevice) -> Unit
+) {
+    val scanBtnColor by animateColorAsState(
+        targetValue = if (isScanning) ErrorRed else EmeraldPrimary,
+        animationSpec = tween(260),
+        label = "inline_scan_btn_color"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = strings.bleScanner,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (isScanning) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    PulsingStatusDot(
+                        color = CyanSecondary,
+                        active = true,
+                        size = 6.dp
+                    )
+                }
+            }
+
+            BouncyButton(
+                onClick = onToggleScan,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = scanBtnColor),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = if (isScanning) Icons.Default.Stop else Icons.Default.BluetoothSearching,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = if (isScanning) strings.stopScan else strings.startScan,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        if (scannedDevices.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val displayList = scannedDevices.take(6)
+                displayList.forEachIndexed { idx, device ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = device.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${device.address} • ${device.rssi} dBm",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        BouncyOutlinedButton(
+                            onClick = { onSelectDevice(device) },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(strings.selectDevice, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                    }
+                    if (idx < displayList.lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Collapsible Developer Tools Card (Hex Sender + Bounded Compact Terminal Log)
+ * tucked cleanly inside SettingsScreen so daily navigation remains uncluttered.
+ */
+@Composable
+fun BleDeveloperToolsCard(
+    strings: AppStrings,
+    isChannelReady: Boolean,
+    logs: List<BleLogEntry>,
     onSendHex: (String) -> Boolean,
     onClearLogs: () -> Unit
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
     var hexInput by rememberSaveable { mutableStateOf("") }
     var hexError by rememberSaveable { mutableStateOf(false) }
+    var showMoreLogs by rememberSaveable { mutableStateOf(false) }
 
-    LazyColumn(
+    Card(
         modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .fillMaxWidth()
+            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        // 1. Manual Hex Sender Card
-        item {
-            Card(
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                        expanded = !expanded
+                    }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                        Icons.Default.Terminal,
+                        contentDescription = null,
+                        tint = CyanSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.devToolsTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (logs.isNotEmpty()) "${strings.devToolsCollapsedHint} (${logs.size})" else strings.devToolsCollapsedHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    AnimatedExpandChevron(
+                        expanded = expanded,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Terminal, contentDescription = null, tint = CyanSecondary, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.hexConsoleTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    // 1. Hex Sender
+                    Text(
+                        text = strings.hexConsoleTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -180,7 +335,7 @@ fun BleLabScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         BouncyAssistChip(
                             onClick = {
@@ -203,235 +358,163 @@ fun BleLabScreen(
                             },
                             label = { Text(strings.presetBattery, maxLines = 1) }
                         )
+                        BouncyAssistChip(
+                            onClick = {
+                                hexInput = GloryFitProtocol.toHexString(GloryFitProtocol.buildGetFirmwarePacket())
+                                hexError = false
+                            },
+                            label = { Text(strings.presetFirmware, maxLines = 1) }
+                        )
                     }
-                }
-            }
-        }
 
-        // 2. Compact BLE Scanner Card with Animated Color & Pulse
-        item {
-            val scanBtnColor by animateColorAsState(
-                targetValue = if (isScanning) ErrorRed else EmeraldPrimary,
-                animationSpec = tween(260),
-                label = "scan_btn_color"
-            )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                    // 2. Compact Terminal Log Header & Toolbar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = strings.bleScanner,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            if (isScanning) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                PulsingStatusDot(
-                                    color = CyanSecondary,
-                                    active = true,
-                                    size = 6.dp
-                                )
-                            }
-                        }
-                        BouncyButton(
-                            onClick = onToggleScan,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = scanBtnColor),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        Text(
+                            text = "${strings.liveLog} (${logs.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = if (isScanning) Icons.Default.Stop else Icons.Default.BluetoothSearching,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isScanning) strings.stopScan else strings.startScan,
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                    if (scannedDevices.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        scannedDevices.take(8).forEachIndexed { idx, device ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            TextButton(
+                                onClick = {
+                                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                    val formatted = formatBleLogsForExport(logs)
+                                    val clipboard =
+                                        context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("WristPulse BLE Log", formatted))
+                                    Toast.makeText(context, strings.logCopiedMsg, Toast.LENGTH_SHORT).show()
+                                },
+                                enabled = logs.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                    Text(
-                                        text = device.name,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = "${device.address} • ${device.rssi} dBm",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                                BouncyOutlinedButton(
-                                    onClick = { onSelectDevice(device) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(strings.selectDevice, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                }
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(strings.copyLog, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
-                            if (idx < scannedDevices.take(8).lastIndex) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                            TextButton(
+                                onClick = {
+                                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                    val savedName = exportBleLogsToDownloads(context, logs)
+                                    val msg = if (savedName != null) {
+                                        "${strings.logExportedMsg} $savedName"
+                                    } else {
+                                        strings.logExportFailedMsg
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                },
+                                enabled = logs.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(strings.exportLog, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+
+                            TextButton(
+                                onClick = {
+                                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                    showMoreLogs = false
+                                    onClearLogs()
+                                },
+                                enabled = logs.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(strings.clearLog, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
                         }
                     }
-                }
-            }
-        }
 
-        // 3. Terminal Log Header + Compact Single-Line Toolbar
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${strings.liveLog} (${logs.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = {
-                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-                            val formatted = formatBleLogsForExport(logs)
-                            val clipboard =
-                                context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("WristPulse BLE Log", formatted))
-                            Toast.makeText(context, strings.logCopiedMsg, Toast.LENGTH_SHORT).show()
-                        },
-                        enabled = logs.isNotEmpty(),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(strings.copyLog, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
+                    // 3. Bounded Compact Log Container (12 lines default, expandable to 50)
+                    if (logs.isEmpty()) {
+                        Text(
+                            text = strings.noLogsYet,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DarkTerminalBg)
+                                .padding(12.dp)
+                        )
+                    } else {
+                        val visibleLimit = if (showMoreLogs) EXPANDED_LOG_LIMIT else COMPACT_LOG_LIMIT
+                        val visibleLogs = logs.take(visibleLimit)
 
-                    TextButton(
-                        onClick = {
-                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-                            val savedName = exportBleLogsToDownloads(context, logs)
-                            val msg = if (savedName != null) {
-                                "${strings.logExportedMsg} $savedName"
-                            } else {
-                                strings.logExportFailedMsg
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DarkTerminalBg)
+                        ) {
+                            visibleLogs.forEachIndexed { index, log ->
+                                val tagColor = when {
+                                    log.isError -> ErrorRed
+                                    log.tag.startsWith("RX") -> EmeraldPrimary
+                                    log.tag.startsWith("TX") -> CyanSecondary
+                                    else -> EmeraldPrimary
+                                }
+                                Text(
+                                    text = buildAnnotatedString {
+                                        withStyle(SpanStyle(color = Color(0xFF94A3B8))) {
+                                            append("${log.timestamp} ")
+                                        }
+                                        withStyle(SpanStyle(color = tagColor, fontWeight = FontWeight.SemiBold)) {
+                                            append("[${log.tag}] ")
+                                        }
+                                        withStyle(SpanStyle(color = Color(0xFFE6EDF3))) {
+                                            append(log.message)
+                                        }
+                                    },
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                                if (index < visibleLogs.lastIndex) {
+                                    HorizontalDivider(color = Color(0xFF1E2B3A))
+                                }
                             }
-                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                        },
-                        enabled = logs.isNotEmpty(),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(strings.exportLog, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
+                        }
 
-                    TextButton(
-                        onClick = {
-                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-                            onClearLogs()
-                        },
-                        enabled = logs.isNotEmpty(),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text(strings.clearLog, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
-                }
-            }
-        }
-
-        // 4. Compact Terminal Log Lines
-        if (logs.isEmpty()) {
-            item {
-                Text(
-                    text = strings.noLogsYet,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(14.dp)
-                )
-            }
-        } else {
-            itemsIndexed(logs) { index, log ->
-                val isFirst = index == 0
-                val isLast = index == logs.lastIndex
-                val shape = when {
-                    isFirst && isLast -> RoundedCornerShape(14.dp)
-                    isFirst -> RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
-                    isLast -> RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp)
-                    else -> RoundedCornerShape(0.dp)
-                }
-
-                val tagColor = when {
-                    log.isError -> ErrorRed
-                    log.tag.startsWith("RX") -> EmeraldPrimary
-                    log.tag.startsWith("TX") -> CyanSecondary
-                    else -> EmeraldPrimary
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(DarkTerminalBg)
-                ) {
-                    Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = Color(0xFF94A3B8))) {
-                                append("${log.timestamp} ")
+                        if (logs.size > COMPACT_LOG_LIMIT) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${visibleLogs.size} / ${logs.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(
+                                    onClick = {
+                                        runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                        showMoreLogs = !showMoreLogs
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (showMoreLogs) strings.showLessLogsBtn else strings.showMoreLogsBtn,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
-                            withStyle(SpanStyle(color = tagColor, fontWeight = FontWeight.SemiBold)) {
-                                append("[${log.tag}] ")
-                            }
-                            withStyle(SpanStyle(color = Color(0xFFE6EDF3))) {
-                                append(log.message)
-                            }
-                        },
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                    if (!isLast) {
-                        HorizontalDivider(color = Color(0xFF1E2B3A))
+                        }
                     }
                 }
             }

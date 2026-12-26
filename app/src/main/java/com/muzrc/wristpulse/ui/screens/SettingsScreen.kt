@@ -62,8 +62,10 @@ import com.muzrc.wristpulse.BuildConfig
 import com.muzrc.wristpulse.i18n.AppStrings
 import com.muzrc.wristpulse.model.AppLanguage
 import com.muzrc.wristpulse.model.AppThemeMode
+import com.muzrc.wristpulse.model.BleLogEntry
 import com.muzrc.wristpulse.model.GattServiceInfo
 import com.muzrc.wristpulse.model.PermissionStatus
+import com.muzrc.wristpulse.model.ScannedDevice
 import com.muzrc.wristpulse.ui.components.AnimatedExpandChevron
 import com.muzrc.wristpulse.ui.components.BouncyButton
 import com.muzrc.wristpulse.ui.components.BouncyFilterChip
@@ -89,6 +91,10 @@ fun SettingsScreen(
     permissionStatus: PermissionStatus,
     updateState: UpdateState,
     cachedApkPath: String?,
+    isScanning: Boolean,
+    isChannelReady: Boolean,
+    scannedDevices: List<ScannedDevice>,
+    logs: List<BleLogEntry>,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onDailyStepGoalChange: (Int) -> Unit,
@@ -98,7 +104,11 @@ fun SettingsScreen(
     onCheckUpdate: () -> Unit,
     onStartDownload: (UpdateInfo) -> Unit,
     onCancelDownload: () -> Unit,
-    onInstallApk: (String) -> Unit
+    onInstallApk: (String) -> Unit,
+    onToggleScan: () -> Unit,
+    onSelectDevice: (ScannedDevice) -> Unit,
+    onSendHex: (String) -> Boolean,
+    onClearLogs: () -> Unit
 ) {
     val view = LocalView.current
     val grantedCount = listOf(
@@ -110,6 +120,7 @@ fun SettingsScreen(
     val allPermsGranted = grantedCount == 4
 
     var permsExpanded by rememberSaveable { mutableStateOf(!allPermsGranted) }
+    var scannerExpanded by rememberSaveable { mutableStateOf(false) }
     var gattExpanded by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -572,7 +583,7 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Device Info + Collapsible GATT Services + Compact About Footer
+        // 4. Device Info + Collapsible BLE Scanner + Collapsible GATT Services + About Footer
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -609,6 +620,47 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Collapsible BLE Scanner (Scan & Switch Watch)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                            scannerExpanded = !scannerExpanded
+                        }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = strings.scanSwitchWatchTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    AnimatedExpandChevron(
+                        expanded = scannerExpanded,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = scannerExpanded,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                    exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+                ) {
+                    BleScannerInlineSection(
+                        strings = strings,
+                        isScanning = isScanning,
+                        scannedDevices = scannedDevices,
+                        onToggleScan = onToggleScan,
+                        onSelectDevice = onSelectDevice
                     )
                 }
 
@@ -666,6 +718,15 @@ fun SettingsScreen(
                 )
             }
         }
+
+        // 5. Collapsible Developer Tools Card (Hex Sender + Bounded Compact Terminal Log)
+        BleDeveloperToolsCard(
+            strings = strings,
+            isChannelReady = isChannelReady,
+            logs = logs,
+            onSendHex = onSendHex,
+            onClearLogs = onClearLogs
+        )
     }
 }
 
