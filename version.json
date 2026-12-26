@@ -1,6 +1,6 @@
 {
-  "latestVersion": "1.0.26",
-  "versionCode": 26,
-  "releaseNotes": "- Wajah baharu aplikasi yang lebih ringkas, moden dan selesa dipandang.\n- Paparan kini lebih kemas dengan pilihan warna zamrud yang seragam di seluruh aplikasi.",
-  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.26/WristPulse-v1.0.26-signed.apk"
+  "latestVersion": "1.0.28",
+  "versionCode": 28,
+  "releaseNotes": "- Animasi butang kini lebih lancar dan responsif apabila disentuh\n- Tambahan kesan getaran lembut untuk pengalaman penggunaan yang lebih selesa\n- Paparan status denyutan nadi kini lebih hidup dengan animasi menarik\n- Peralihan antara tab menu kini lebih lancar dan selesa pada mata",
+  "downloadUrl": "https://github.com/MuzRC/WristPulse/releases/download/v1.0.28/WristPulse-v1.0.28-signed.apk"
 }
